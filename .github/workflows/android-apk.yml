@@ -22,6 +22,13 @@ jobs:
           gradle-version: "8.13"
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "latest"
+          accept-android-sdk-licenses: true
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
