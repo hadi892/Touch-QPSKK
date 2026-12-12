@@ -24,7 +24,11 @@ jobs:
         shell: bash
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # sdkmanager may close stdin after accepting licenses; avoid treating
+          # the resulting SIGPIPE from yes as a license-installation failure.
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses
+          set -o pipefail
           "$SDKMANAGER" --install "platform-tools"
           "$SDKMANAGER" --install "platforms;android-36"
           "$SDKMANAGER" --install "build-tools;36.0.0"
