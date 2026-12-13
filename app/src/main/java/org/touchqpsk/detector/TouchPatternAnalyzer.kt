@@ -38,6 +38,18 @@ object TouchPatternAnalyzer {
 
         val template = fold(data, lagBest)
         val match = matchedPeak(data, template)
+        // Select lag/template on the first 2/3; evaluate the fixed choice on the final 1/3.
+        val split = (data.size * 2) / 3
+        val train = data.subList(0, split)
+        val validation = data.subList(split, data.size)
+        val validationScore = if (validation.size > lagBest + 2) correlation(validation, lagBest) else Double.NaN
+        val validationMatch = if (validation.size >= lagBest) matchedPeak(validation, fold(train, lagBest)) else Double.NaN
+        val validationText = if (validationScore.isFinite()) {
+            "آموزش زمانی: ${train.size} ردیف؛ اعتبارسنجی جدا: ${validation.size} ردیف\\n" +
+                "تأخیر انتخاب‌شده فقط از آموزش: $lagBest رویداد\\n" +
+                "خودهم‌بستگی در بخش دیده‌نشده با همان تأخیر: ${fmt(validationScore)}\\n" +
+                "مچ‌فیلتر قالب آموزش روی بخش دیده‌نشده: ${fmt(validationMatch)}"
+        } else "اعتبارسنجی مستقل ممکن نشد؛ طول بخش پایانی کافی نیست."
         val contrast = if (scoreSecond.isFinite()) scoreBest - scoreSecond else 0.0
 
         val neighborPeak = max(
@@ -79,8 +91,10 @@ object TouchPatternAnalyzer {
 
         val conclusion = when {
             scoreBest < 0.20 -> "تناوب قابل‌اعتماد مشاهده نشد؛ قوی‌ترین قله ضعیف است."
+            !validationScore.isFinite() || validationScore < 0.20 ->
+                "قله در آموزش پیدا شد، اما در بخش زمانیِ دیده‌نشده تأیید نشد؛ فعلاً الگوی پیش‌بینی‌پذیر محسوب نمی‌شود."
             stableSegments >= 2 && neighborGap >= 0.03 ->
-                "نامزد الگوی زمانی پایدار در دست‌کم دو بخش دیده شد؛ هنوز منشأ فیزیکی آن مشخص نیست."
+                "نامزد الگو در بخش‌های داخلی و اعتبارسنجی زمانی مستقل باقی مانده؛ منشأ فیزیکی آن اثبات نشده است."
             else -> "هم‌بستگی دیده شد، اما پایداری بین بخش‌ها یا تفکیک قله‌ها کافی نیست."
         }
         val msg = """
@@ -94,6 +108,9 @@ object TouchPatternAnalyzer {
 
 آزمون پایداری سه‌بخشی
 $segmentText
+
+اعتبارسنجی زمانی مستقل (بدون بازآموزی روی بخش پایانی)
+$validationText
 
 مقایسهٔ وضعیت کنترل و آزمون
 $conditionText
