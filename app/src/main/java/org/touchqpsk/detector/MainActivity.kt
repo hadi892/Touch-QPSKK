@@ -20,13 +20,21 @@ class MainActivity : Activity() {
     private var count = 0
     private var history = 0
     private var analysis = "هنوز تحلیلی انجام نشده است."
-    private val deviceInfo by lazy { InputDevice.getDeviceIds().mapNotNull { id ->
-        InputDevice.getDevice(id)?.let { d -> "شناسه $id: ${d.name}؛ منابع 0x${d.sources.toString(16)}" }
-    }.joinToString("\n").ifBlank { "دستگاه ورودی گزارش نشد." } }
+    private var deviceInfo: String = ""
+
+    private fun inspectInputDevices(): String {
+        val ids: IntArray = InputDevice.getDeviceIds()
+        val lines: List<String> = ids.map { id: Int ->
+            val device: InputDevice? = InputDevice.getDevice(id)
+            if (device == null) "" else
+                "شناسه $id: ${device.name}؛ منابع 0x${device.sources.toString(16)}"
+        }.filter { line -> line.isNotEmpty() }
+        return lines.joinToString("\n").ifBlank { "دستگاه ورودی گزارش نشد." }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL\n        deviceInfo = inspectInputDevices()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
