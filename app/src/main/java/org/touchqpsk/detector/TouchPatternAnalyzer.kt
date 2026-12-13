@@ -119,6 +119,17 @@ $conditionText
             )
         }
 
+    private fun quickStatsFailure(samples: List<TouchSample>): String {
+        if (samples.size < 40) return "فقط ${samples.size} نمونه در فهرست وجود دارد؛ حداقل ۴۰ نمونه لازم است."
+        val rows = toRows(samples)
+        if (rows.isEmpty()) return "پس از تبدیل رویدادها، ردیف قابل تحلیلی باقی نماند."
+        val data = normalize(rows)
+        if (data.isEmpty()) return "ویژگی‌های این مجموعه ثابت‌اند یا تغییرشان از آستانهٔ عددی کمتر است؛ بنابراین هم‌بستگی قابل محاسبه نیست."
+        val maxLag = minOf(100, data.size / 3)
+        if (maxLag < 2) return "پس از آماده‌سازی فقط ${data.size} ردیف قابل استفاده باقی مانده و طول دنباله کافی نیست."
+        return "قلهٔ معتبر در داده‌های این مجموعه پیدا نشد."
+    }
+
     private fun quickStats(samples: List<TouchSample>): Pair<Int, Double>? {
         if (samples.size < 40) return null
         val data = normalize(toRows(samples))
