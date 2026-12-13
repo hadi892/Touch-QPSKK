@@ -42,14 +42,19 @@ object TouchPatternAnalyzer {
         val split = (data.size * 2) / 3
         val train = data.subList(0, split)
         val validation = data.subList(split, data.size)
-        val validationScore = if (validation.size > lagBest + 2) correlation(validation, lagBest) else Double.NaN
-        val validationMatch = if (validation.size >= lagBest) matchedPeak(validation, fold(train, lagBest)) else Double.NaN
+        val trainMaxLag = minOf(100, train.size / 3)
+        val (trainingLag, trainingPeak, _) = if (trainMaxLag >= 2) bestPeak(train, trainMaxLag)
+            else Triple(-1, Double.NaN, Double.NaN)
+        val validationScore = if (trainingLag >= 2 && validation.size > trainingLag + 2)
+            correlation(validation, trainingLag) else Double.NaN
+        val validationMatch = if (trainingLag >= 2 && validation.size >= trainingLag)
+            matchedPeak(validation, fold(train, trainingLag)) else Double.NaN
         val validationText = if (validationScore.isFinite()) {
-            "آموزش زمانی: ${train.size} ردیف؛ اعتبارسنجی جدا: ${validation.size} ردیف\\n" +
-                "تأخیر انتخاب‌شده فقط از آموزش: $lagBest رویداد\\n" +
-                "خودهم‌بستگی در بخش دیده‌نشده با همان تأخیر: ${fmt(validationScore)}\\n" +
+            "آموزش زمانی: ${train.size} ردیف؛ اعتبارسنجی جدا: ${validation.size} ردیف\n" +
+                "تأخیر انتخاب‌شده فقط از آموزش: $trainingLag رویداد (قلهٔ آموزش: ${fmt(trainingPeak)})\n" +
+                "خودهم‌بستگی در بخش دیده‌نشده با همان تأخیر: ${fmt(validationScore)}\n" +
                 "مچ‌فیلتر قالب آموزش روی بخش دیده‌نشده: ${fmt(validationMatch)}"
-        } else "اعتبارسنجی مستقل ممکن نشد؛ طول بخش پایانی کافی نیست."
+        } else "اعتبارسنجی مستقل ممکن نشد؛ بخش آموزش یا پایانی طول کافی ندارد."
         val contrast = if (scoreSecond.isFinite()) scoreBest - scoreSecond else 0.0
 
         val neighborPeak = max(
