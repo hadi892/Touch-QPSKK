@@ -19,12 +19,95 @@ data class PatternResult(
  * This class does not create synthetic observations.
  */
 object TouchPatternAnalyzer {
-    fun analyze(samples: List<TouchSample>): PatternResult {
+    fun analyze(
+        samples: List<TouchSample>,
+        controlSamples: List<TouchSample> = emptyList(),
+        testSamples: List<TouchSample> = emptyList()
+    ): PatternResult {
         if (samples.size < 40) return insufficient(
             "برای تحلیل اولیه حداقل ۴۰ رویداد لازم است؛ اکنون ${samples.size} رویداد ثبت شده است."
         )
 
-        val raw = (1 until samples.size).map { i ->
+        val data = normalize(toRows(samples))
+        if (data.isEmpty()) return insufficient("ویژگی متغیری در داده‌ها وجود ندارد؛ دنبالهٔ ثابت قابل تحلیل نیست.")
+        val maxLag = minOf(100, data.size / 3)
+        if (maxLag < 2) return insufficient("طول دنباله برای جست‌وجوی تناوب کافی نیست.")
+
+        val (lagBest, scoreBest, scoreSecond) = bestPeak(data, maxLag)
+        if (lagBest < 2 || !scoreBest.isFinite()) return insufficient("قلهٔ معتبر خودهم‌بستگی پیدا نشد.")
+
+        val template = fold(data, lagBest)
+        val match = matchedPeak(data, template)
+        val contrast = if (scoreSecond.isFinite()) scoreBest - scoreSecond else 0.0
+
+        val neighborPeak = max(
+            if (lagBest > 2) correlation(data, lagBest - 1) else Double.NEGATIVE_INFINITY,
+            if (lagBest < maxLag) correlation(data, lagBest + 1) else Double.NEGATIVE_INFINITY
+        )
+        val neighborGap = if (neighborPeak.isFinite()) scoreBest - neighborPeak else 0.0
+
+        val segmentReports = mutableListOf<Pair<Int, Double>>()
+        val segmentSize = data.size / 3
+        if (segmentSize >= 30) {
+            for (part in 0 until 3) {
+                val segment = data.subList(part * segmentSize, if (part == 2) data.size else (part + 1) * segmentSize)
+                val segmentMaxLag = minOf(maxLag, segment.size / 3)
+                if (segmentMaxLag >= 2) {
+                    val (lag, score, _) = bestPeak(segment, segmentMaxLag)
+                    segmentReports.add(lag to score)
+                }
+            }
+        }
+        val stableSegments = segmentReports.count { kotlin.math.abs(it.first - lagBest) <= 1 && it.second >= 0.20 }
+        val segmentText = if (segmentReports.isEmpty()) {
+            "داده برای تقسیم به سه بخش کافی نیست."
+        } else {
+            val details = segmentReports.mapIndexed { i, p ->
+                "بخش ${i + 1}: تأخیر ${p.first}، امتیاز ${fmt(p.second)}"
+            }.joinToString("\n")
+            "$details\nبخش‌های هم‌خوان با تأخیر کلی (±۱): $stableSegments از ${segmentReports.size}"
+        }
+
+        val controlStats = quickStats(controlSamples)
+        val testStats = quickStats(testSamples)
+        val conditionText = when {
+            controlStats == null && testStats == null -> "برای مقایسهٔ کنترل/آزمون هنوز دادهٔ جداگانه ثبت نشده است."
+            controlStats == null -> "دادهٔ کنترل کافی نیست؛ ابتدا حالت کنترل را جداگانه ثبت کن."
+            testStats == null -> "دادهٔ آزمون کافی نیست؛ حالت آزمون هنوز به ۴۰ رویداد نرسیده است."
+            else -> "کنترل: تأخیر ${controlStats.first}، امتیاز ${fmt(controlStats.second)}\nآزمون: تأخیر ${testStats.first}، امتیاز ${fmt(testStats.second)}\nاختلاف امتیاز آزمون و کنترل: ${fmt(testStats.second - controlStats.second)}"
+        }
+
+        val conclusion = when {
+            scoreBest < 0.20 -> "تناوب قابل‌اعتماد مشاهده نشد؛ قوی‌ترین قله ضعیف است."
+            stableSegments >= 2 && neighborGap >= 0.03 ->
+                "نامزد الگوی زمانی پایدار در دست‌کم دو بخش دیده شد؛ هنوز منشأ فیزیکی آن مشخص نیست."
+            else -> "هم‌بستگی دیده شد، اما پایداری بین بخش‌ها یا تفکیک قله‌ها کافی نیست."
+        }
+        val msg = """
+تعداد رکوردهای تحلیل‌شده: ${samples.size}
+ویژگی‌های متغیر: ${data.first().size}
+قوی‌ترین تأخیر کلی: $lagBest رویداد
+خودهم‌بستگی قلهٔ اصلی: ${fmt(scoreBest)}
+اختلاف با دومین قله در کل جست‌وجو: ${fmt(contrast)}
+اختلاف قله با قلهٔ مجاور: ${fmt(neighborGap)}
+امتیاز مچ‌فیلتر: ${fmt(match)}
+
+آزمون پایداری سه‌بخشی
+$segmentText
+
+مقایسهٔ وضعیت کنترل و آزمون
+$conditionText
+
+نتیجه: $conclusion
+
+تأخیر برحسب تعداد رویدادهای تحویل‌شده به Android است؛ نه دورهٔ زمانی RF و نه نرخ اسکن کنترلر تاچ.
+این تحلیل به‌تنهایی وجود میدان خارجی، دریافت ۱۲ گیگاهرتز یا چهار حالت QPSK را اثبات نمی‌کند.
+        """.trimIndent()
+        return PatternResult(msg, data.first().size, lagBest, scoreBest, match)
+    }
+
+    private fun toRows(samples: List<TouchSample>): List<DoubleArray> =
+        (1 until samples.size).map { i ->
             val a = samples[i - 1]
             val b = samples[i]
             doubleArrayOf(
@@ -35,11 +118,18 @@ object TouchPatternAnalyzer {
                 (b.pressure-a.pressure).toDouble(), (b.size-a.size).toDouble()
             )
         }
-        val data = normalize(raw)
-        if (data.isEmpty()) return insufficient("ویژگی متغیری در داده‌ها وجود ندارد؛ دنبالهٔ ثابت قابل تحلیل نیست.")
-        val maxLag = minOf(100, data.size / 3)
-        if (maxLag < 2) return insufficient("طول دنباله برای جست‌وجوی تناوب کافی نیست.")
 
+    private fun quickStats(samples: List<TouchSample>): Pair<Int, Double>? {
+        if (samples.size < 40) return null
+        val data = normalize(toRows(samples))
+        if (data.isEmpty()) return null
+        val maxLag = minOf(100, data.size / 3)
+        if (maxLag < 2) return null
+        val (lag, score, _) = bestPeak(data, maxLag)
+        return if (lag >= 2 && score.isFinite()) lag to score else null
+    }
+
+    private fun bestPeak(data: List<DoubleArray>, maxLag: Int): Triple<Int, Double, Double> {
         var lagBest = -1
         var scoreBest = Double.NEGATIVE_INFINITY
         var scoreSecond = Double.NEGATIVE_INFINITY
@@ -51,31 +141,10 @@ object TouchPatternAnalyzer {
                 lagBest = lag
             } else if (score > scoreSecond) scoreSecond = score
         }
-        if (lagBest < 2 || !scoreBest.isFinite()) return insufficient("قلهٔ معتبر خودهم‌بستگی پیدا نشد.")
-
-        val template = fold(data, lagBest)
-        val match = matchedPeak(data, template)
-        val contrast = if (scoreSecond.isFinite()) scoreBest - scoreSecond else 0.0
-        val conclusion = when {
-            scoreBest < 0.20 -> "تناوب قابل‌اعتماد مشاهده نشد؛ قوی‌ترین قله ضعیف است."
-            scoreBest >= 0.65 && contrast >= 0.03 ->
-                "نامزد تناوبی برجسته پیدا شد؛ الگوی میانگین ساخته و با مچ‌فیلتر ارزیابی شد."
-            else -> "هم‌بستگی دیده شد، اما شواهد برای اعلام تناوب پایدار کافی نیست."
-        }
-        val msg = """
-تعداد رکوردها: ${samples.size}
-ویژگی‌های متغیر: ${data.first().size}
-قوی‌ترین تأخیر: $lagBest رویداد
-امتیاز خودهم‌بستگی: ${"%.3f".format(java.util.Locale.US, scoreBest)}
-اختلاف قله با قلهٔ بعدی: ${"%.3f".format(java.util.Locale.US, contrast)}
-امتیاز مچ‌فیلتر: ${"%.3f".format(java.util.Locale.US, match)}
-
-نتیجه: $conclusion
-
-این فقط تحلیل آماری رویدادهای Android است؛ از آن چهار حالت QPSK یا دریافت میدان نتیجه‌گیری نمی‌شود.
-        """.trimIndent()
-        return PatternResult(msg, data.first().size, lagBest, scoreBest, match)
+        return Triple(lagBest, scoreBest, scoreSecond)
     }
+
+    private fun fmt(value: Double) = String.format(java.util.Locale.US, "%.3f", value)
 
     private fun normalize(rows: List<DoubleArray>): List<DoubleArray> {
         if (rows.isEmpty()) return emptyList()

@@ -15,10 +15,16 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var report: TextView
     private lateinit var capture: TextView
+    private lateinit var modeButton: Button
     private val samples = mutableListOf<TouchSample>()
+    private val controlSamples = mutableListOf<TouchSample>()
+    private val testSamples = mutableListOf<TouchSample>()
     private val csv = mutableListOf<String>()
     private var count = 0
     private var history = 0
+    private var controlCount = 0
+    private var testCount = 0
+    private var controlMode = true
     private var analysis = "هنوز تحلیلی انجام نشده است."
     private var deviceInfo: String = ""
 
@@ -42,7 +48,7 @@ class MainActivity : Activity() {
             setPadding(20, 20, 20, 20)
         }
         val title = TextView(this).apply {
-            text = "Touch-QPSK\nکشف الگوی ناشناخته از دادهٔ واقعی لمس"
+            text = "Touch-QPSK\nآزمون پایداری الگوی زمانی لمس"
             textSize = 23f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 16)
@@ -56,10 +62,22 @@ class MainActivity : Activity() {
             setTextColor(0xFF10243A.toInt())
             setOnTouchListener { _, e -> record(e); true }
         }
-        val analyze = Button(this).apply {
-            text = "کشف الگو و اجرای مچ‌فیلتر"
+        modeButton = Button(this).apply {
             textSize = 18f
-            setOnClickListener { analysis = TouchPatternAnalyzer.analyze(samples).message; refresh() }
+            setOnClickListener {
+                controlMode = !controlMode
+                updateModeLabel()
+                analysis = "حالت ثبت عوض شد؛ داده‌های دو وضعیت جدا نگه داشته می‌شوند."
+                refresh()
+            }
+        }
+        val analyze = Button(this).apply {
+            text = "آزمون پایداری و مقایسه"
+            textSize = 18f
+            setOnClickListener {
+                analysis = TouchPatternAnalyzer.analyze(samples, controlSamples, testSamples).message
+                refresh()
+            }
         }
         val export = Button(this).apply {
             text = "ذخیرهٔ داده‌های واقعی در CSV"
@@ -67,24 +85,36 @@ class MainActivity : Activity() {
             setOnClickListener { exportCsv() }
         }
         val reset = Button(this).apply {
-            text = "پاک‌کردن داده‌ها"
+            text = "پاک‌کردن همهٔ داده‌ها"
             textSize = 18f
             setOnClickListener {
-                samples.clear(); csv.clear(); count = 0; history = 0
-                analysis = "داده‌ها پاک شدند؛ هنوز تحلیلی انجام نشده است."
+                samples.clear(); controlSamples.clear(); testSamples.clear(); csv.clear()
+                count = 0; history = 0; controlCount = 0; testCount = 0
+                controlMode = true
+                analysis = "داده‌ها پاک شدند؛ ابتدا وضعیت کنترل را ثبت کن."
                 capture.text = "ناحیهٔ ثبت لمس\n\nبرای ثبت داده‌های جدید لمس کن."
+                updateModeLabel()
                 refresh()
             }
         }
         report = TextView(this).apply { textSize = 17f; setPadding(0, 16, 0, 16); setTextIsSelectable(true) }
         root.addView(title)
         root.addView(capture, LinearLayout.LayoutParams(-1, 260))
+        root.addView(modeButton)
         root.addView(analyze)
         root.addView(export)
         root.addView(reset)
         root.addView(report)
         setContentView(ScrollView(this).apply { addView(root) })
+        updateModeLabel()
         refresh()
+    }
+
+    private fun updateModeLabel() {
+        modeButton.text = if (controlMode)
+            "وضعیت فعلی: کنترل — برای تغییر به آزمون بزن"
+        else
+            "وضعیت فعلی: آزمون — برای تغییر به کنترل بزن"
     }
 
     private fun record(e: MotionEvent) {
@@ -94,11 +124,13 @@ class MainActivity : Activity() {
                 e.getHistoricalY(index,h), e.getHistoricalPressure(index,h),
                 e.getHistoricalSize(index,h), e.pointerCount, "HISTORY")
             add(s); history++; csv.add(s.csv(e.deviceId))
+            if (controlMode) controlSamples.add(s) else testSamples.add(s)
         }
         val s = TouchSample(e.eventTime, e.getX(index), e.getY(index), e.getPressure(index),
             e.getSize(index), e.pointerCount, MotionEvent.actionToString(e.action))
         add(s); csv.add(s.csv(e.deviceId)); count++
-        capture.text = "ثبت دادهٔ واقعی لمس\n\nرویدادها: $count\nنمونه‌های تاریخی: $history\nمختصات: %.1f ، %.1f".format(Locale.US,s.x,s.y)
+        if (controlMode) controlCount++ else testCount++
+        capture.text = "ثبت دادهٔ واقعی لمس — ${if (controlMode) "کنترل" else "آزمون"}\n\nکل رویدادها: $count\nکنترل: $controlCount\nآزمون: $testCount\nمختصات: %.1f ، %.1f".format(Locale.US,s.x,s.y)
         refresh()
     }
 
@@ -111,18 +143,24 @@ class MainActivity : Activity() {
         report.text = """
 رویدادهای ثبت‌شده: $count
 نمونه‌های تاریخی: $history
+دادهٔ کنترل: $controlCount
+دادهٔ آزمون: $testCount
 
-نتیجهٔ کشف کور الگو
+نتیجهٔ تحلیل
 $analysis
 
 دستگاه‌های ورودی
 $deviceInfo
 
-محدودیت علمی
+روش پیشنهادی ثبت:
+۱) ابتدا در حالت «کنترل»، لمس معمولی و بدون تلاش برای ایجاد الگوی خاص را ثبت کن.
+۲) دکمهٔ تغییر وضعیت را بزن و در حالت «آزمون»، همان شیوهٔ لمس و مدت مشابه را تکرار کن.
+۳) سپس «آزمون پایداری و مقایسه» را اجرا کن.
+
+محدودیت علمی:
 این برنامه فقط MotionEvent تحویل‌شده به Android را تحلیل می‌کند، نه دادهٔ خام ظرفیت الکترودها.
-فاصلهٔ زمانی رویدادها نرخ اسکن کنترلر تاچ نیست.
+تأخیر برحسب تعداد رویداد است، نه نرخ اسکن کنترلر.
 هیچ اندازه‌گیری RF یا ۱۲ گیگاهرتز، نمونهٔ I/Q یا رمزگشایی QPSK ادعا نمی‌شود.
-الگوی پیدا‌شده فعلاً فقط یک الگوی آماری در رویدادهای لمس است.
         """.trimIndent()
     }
 
