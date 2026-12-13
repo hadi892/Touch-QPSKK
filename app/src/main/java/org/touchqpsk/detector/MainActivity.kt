@@ -34,7 +34,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL\n        deviceInfo = inspectInputDevices()
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        deviceInfo = inspectInputDevices()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
