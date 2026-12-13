@@ -5,130 +5,115 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.Toast
+import android.view.View
+import android.widget.*
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.sqrt
 
 class MainActivity : Activity() {
     private lateinit var report: TextView
-    private val rows = mutableListOf<String>()
-    private var count = 0L
-    private var lastTime = 0L
-    private val intervals = mutableListOf<Double>()
-    private val pressures = mutableListOf<Float>()
-    private var x = 0f
-    private var y = 0f
-    private var pressure = 0f
-    private var size = 0f
-    private var pointers = 0
-    private var lastAction = "None"
-    private var historySamples = 0L
-    private var deviceSummary = "Not inspected"
+    private lateinit var capture: TextView
+    private val samples = mutableListOf<TouchSample>()
+    private val csv = mutableListOf<String>()
+    private var count = 0
+    private var history = 0
+    private var analysis = "هنوز تحلیلی انجام نشده است."
+    private val deviceInfo by lazy { InputDevice.getDeviceIds().mapNotNull { id ->
+        InputDevice.getDevice(id)?.let { d -> "شناسه $id: ${d.name}؛ منابع 0x${d.sources.toString(16)}" }
+    }.joinToString("\n").ifBlank { "دستگاه ورودی گزارش نشد." } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        inspectInputDevices()
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 24)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(20, 20, 20, 20)
         }
-        val heading = TextView(this).apply {
-            text = "Touch-QPSK Detector V2\nReal-device capability assessment"
-            textSize = 21f
+        val title = TextView(this).apply {
+            text = "Touch-QPSK\nکشف الگوی ناشناخته از دادهٔ واقعی لمس"
+            textSize = 23f
             gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 16)
         }
-        report = TextView(this).apply { textSize = 15f; setPadding(0, 20, 0, 20) }
-        val capture = TextView(this).apply {
-            text = "MEASUREMENT AREA\n\nTouch and move your finger here. Events in this area are recorded."
-            textSize = 17f
+        capture = TextView(this).apply {
+            text = "ناحیهٔ ثبت لمس\n\nیک انگشت را روی این قسمت قرار بده و حرکت بده."
+            textSize = 20f
             gravity = Gravity.CENTER
-            setPadding(12, 45, 12, 45)
-            setBackgroundColor(0xFFE6EEF8.toInt())
-            setOnTouchListener { _, event -> record(event); true }
+            setPadding(12, 42, 12, 42)
+            setBackgroundColor(0xFFE2ECF8.toInt())
+            setTextColor(0xFF10243A.toInt())
+            setOnTouchListener { _, e -> record(e); true }
+        }
+        val analyze = Button(this).apply {
+            text = "کشف الگو و اجرای مچ‌فیلتر"
+            textSize = 18f
+            setOnClickListener { analysis = TouchPatternAnalyzer.analyze(samples).message; refresh() }
         }
         val export = Button(this).apply {
-            text = "Export real measurements (CSV)"
+            text = "ذخیرهٔ داده‌های واقعی در CSV"
+            textSize = 18f
             setOnClickListener { exportCsv() }
         }
         val reset = Button(this).apply {
-            text = "Reset measurements"
-            setOnClickListener { resetMeasurements() }
+            text = "پاک‌کردن داده‌ها"
+            textSize = 18f
+            setOnClickListener {
+                samples.clear(); csv.clear(); count = 0; history = 0
+                analysis = "داده‌ها پاک شدند؛ هنوز تحلیلی انجام نشده است."
+                capture.text = "ناحیهٔ ثبت لمس\n\nبرای ثبت داده‌های جدید لمس کن."
+                refresh()
+            }
         }
-        root.addView(heading)
-        root.addView(capture, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(report)
+        report = TextView(this).apply { textSize = 17f; setPadding(0, 16, 0, 16); setTextIsSelectable(true) }
+        root.addView(title)
+        root.addView(capture, LinearLayout.LayoutParams(-1, 260))
+        root.addView(analyze)
         root.addView(export)
         root.addView(reset)
+        root.addView(report)
         setContentView(ScrollView(this).apply { addView(root) })
-        updateReport()
+        refresh()
     }
 
-    private fun record(event: MotionEvent) {
-        val ai = event.actionIndex.coerceIn(0, event.pointerCount - 1)
-        val t = event.eventTime
-        if (lastTime > 0L && t >= lastTime) intervals.add((t - lastTime).toDouble())
-        lastTime = t
-        count++
-        pointers = event.pointerCount
-        x = event.getX(ai); y = event.getY(ai)
-        pressure = event.getPressure(ai); size = event.getSize(ai)
-        lastAction = MotionEvent.actionToString(event.action)
-        pressures.add(pressure)
-        for (i in 0 until event.historySize) {
-            historySamples++
-            rows.add("${event.getHistoricalEventTime(i)},HISTORY,$ai,${event.getHistoricalX(ai,i)},${event.getHistoricalY(ai,i)},${event.getHistoricalPressure(ai,i)},${event.getHistoricalSize(ai,i)},${event.deviceId}")
+    private fun record(e: MotionEvent) {
+        val index = e.actionIndex.coerceIn(0, (e.pointerCount - 1).coerceAtLeast(0))
+        for (h in 0 until e.historySize) {
+            val s = TouchSample(e.getHistoricalEventTime(h), e.getHistoricalX(index,h),
+                e.getHistoricalY(index,h), e.getHistoricalPressure(index,h),
+                e.getHistoricalSize(index,h), e.pointerCount, "HISTORY")
+            add(s); history++; csv.add(s.csv(e.deviceId))
         }
-        rows.add("$t,$lastAction,$ai,$x,$y,$pressure,$size,${event.deviceId}")
-        updateReport()
+        val s = TouchSample(e.eventTime, e.getX(index), e.getY(index), e.getPressure(index),
+            e.getSize(index), e.pointerCount, MotionEvent.actionToString(e.action))
+        add(s); csv.add(s.csv(e.deviceId)); count++
+        capture.text = "ثبت دادهٔ واقعی لمس\n\nرویدادها: $count\nنمونه‌های تاریخی: $history\nمختصات: %.1f ، %.1f".format(Locale.US,s.x,s.y)
+        refresh()
     }
 
-    private fun inspectInputDevices() {
-        val details = mutableListOf<String>()
-        for (id in InputDevice.getDeviceIds()) {
-            val d = InputDevice.getDevice(id) ?: continue
-            val ranges = d.motionRanges.joinToString { "${MotionEvent.axisToString(it.axis)}(min=${it.min},max=${it.max},res=${it.resolution})" }
-            details.add("ID $id: ${d.name}; sources=0x${d.sources.toString(16)}; ranges=$ranges")
-        }
-        deviceSummary = if (details.isEmpty()) "No input devices reported" else details.joinToString("\n")
+    private fun add(s: TouchSample) {
+        if (samples.size >= 6000) samples.removeAt(0)
+        samples.add(s)
     }
 
-    private fun updateReport() {
-        val avg = if (intervals.isNotEmpty()) intervals.average() else 0.0
-        val variance = if (intervals.size > 1) intervals.map { (it-avg)*(it-avg) }.average() else 0.0
-        val sd = sqrt(variance)
-        val pAvg = if (pressures.isNotEmpty()) pressures.average() else 0.0
-        val minMax = if (intervals.isEmpty()) "—" else "%.3f / %.3f ms".format(Locale.US, intervals.min(), intervals.max())
+    private fun refresh() {
         report.text = """
-Events captured: $count
-Last action: $lastAction
-Pointers: $pointers
-X/Y: ${"%.1f".format(Locale.US,x)} / ${"%.1f".format(Locale.US,y)} px
-API-reported pressure/size: ${"%.3f".format(Locale.US,pressure)} / ${"%.3f".format(Locale.US,size)}
-Historical samples received: $historySamples
+رویدادهای ثبت‌شده: $count
+نمونه‌های تاریخی: $history
 
-EVENT TIMING (event-to-event, not sensor scan rate)
-Average: ${"%.3f".format(Locale.US,avg)} ms
-Std deviation: ${"%.3f".format(Locale.US,sd)} ms
-Min / max: $minMax
-Pressure mean: ${"%.4f".format(Locale.US,pAvg)}
+نتیجهٔ کشف کور الگو
+$analysis
 
-INPUT DEVICE INVENTORY
-$deviceSummary
+دستگاه‌های ورودی
+$deviceInfo
 
-HARDWARE / RF FEASIBILITY
-Raw controller data: Not exposed by this app-level API.
-12 GHz field detection: Not demonstrated; no RF measurement interface identified.
-I/Q availability: No independent I and Q samples available.
-QPSK demodulation: Cannot be claimed from touch events alone.
-
-MotionEvent values are OS-delivered touch events, not raw capacitive-controller samples or RF measurements.
+محدودیت علمی
+این برنامه فقط MotionEvent تحویل‌شده به Android را تحلیل می‌کند، نه دادهٔ خام ظرفیت الکترودها.
+فاصلهٔ زمانی رویدادها نرخ اسکن کنترلر تاچ نیست.
+هیچ اندازه‌گیری RF یا ۱۲ گیگاهرتز، نمونهٔ I/Q یا رمزگشایی QPSK ادعا نمی‌شود.
+الگوی پیدا‌شده فعلاً فقط یک الگوی آماری در رویدادهای لمس است.
         """.trimIndent()
     }
 
@@ -137,17 +122,13 @@ MotionEvent values are OS-delivered touch events, not raw capacitive-controller 
             val dir = getExternalFilesDir(null) ?: filesDir
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val file = File(dir, "touch_qpsk_$stamp.csv")
-            file.writeText("event_time_ms,action,pointer_index,x_px,y_px,pressure_api,size_api,device_id\n" + rows.joinToString("\n"))
-            Toast.makeText(this, "CSV saved: ${file.absolutePath}", Toast.LENGTH_LONG).show()
+            file.writeText("time_ms,action,x_px,y_px,pressure,size,pointers,device_id\n" + csv.joinToString("\n"))
+            Toast.makeText(this, "CSV ذخیره شد: ${file.name}", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            Toast.makeText(this, "CSV export failed: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "خطا در ذخیره CSV: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun resetMeasurements() {
-        rows.clear(); intervals.clear(); pressures.clear()
-        count = 0; lastTime = 0; x = 0f; y = 0f; pressure = 0f; size = 0f
-        pointers = 0; lastAction = "None"; historySamples = 0
-        updateReport()
-    }
+    private fun TouchSample.csv(deviceId: Int) =
+        "$timeMs,$action,$x,$y,$pressure,$size,$pointerCount,$deviceId"
 }

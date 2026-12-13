@@ -1,20 +1,18 @@
-# Touch-QPSK Detector V2
+# Touch-QPSK — Blind Touch Pattern Discovery
 
-This branch adds an Android touch-event measurement and capability-reporting prototype.
+Android application for the Samsung Galaxy Tab A9+ 5G (SM-X216B).
 
-## Included
-- Real MotionEvent capture in a dedicated measurement area.
-- Event-to-event timing statistics (average, standard deviation, min/max).
-- API-reported pressure and size statistics.
-- Historical MotionEvent sample capture where Android supplies history.
-- InputDevice inventory and advertised motion ranges.
-- CSV export to the app-specific external-files directory.
-- Explicit capability report distinguishing Android touch events from raw controller/RF data.
+## Current implementation
+- Captures actual Android MotionEvent records in a dedicated touch area.
+- Preserves timestamps, X/Y coordinates, API pressure/size, pointer count, action, and historical samples when Android supplies them.
+- Exports recorded observations to CSV.
+- Performs blind statistical pattern discovery: feature normalization, multivariate event-index autocorrelation, folded-template estimation, and normalized matched-filter scoring.
+- Persian right-to-left interface with large controls.
 
-## Scientific limits
-This app does not access raw capacitive-controller measurements, does not measure a 12 GHz RF signal, and does not produce I/Q samples. It therefore cannot demodulate QPSK. Those capabilities require an independently validated physical measurement path and suitable hardware access.
+## Critical scientific limits
+The lag is counted in Android-delivered event records. It is not an RF carrier period, touchscreen scan period, or calibrated sampling interval. Android MotionEvent is processed touch data, not raw capacitive electrode measurements. This app does not expose the controller's raw capacitance matrix, measure a 12 GHz field, or provide I/Q samples. A detected pattern is only a statistical pattern in touch events; it is not evidence of an external field or QPSK without independent validation against a known physical reference.
 
-Event intervals are not the touchscreen controller's scan rate or sample rate.
+No synthetic RF data, fabricated measurements, or simulated reception are generated.
 
 ## Build
-GitHub Actions builds a debug APK on pushes to touch-qpsk-v2 and on manual workflow dispatch.
+The GitHub Actions workflow on branch touch-qpsk-v2 builds a debug APK and uploads it as an artifact.
