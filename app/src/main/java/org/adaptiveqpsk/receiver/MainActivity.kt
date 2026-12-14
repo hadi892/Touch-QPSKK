@@ -268,6 +268,8 @@ LDPC: ${if (report.ldpcSuccess) "همگرا شد" else "همگرایی نامو�
 BCH: ${if (report.bchSuccess) "موفق" else "ناموفق/اجرا نشد"}
 خطاهای اصلاح‌شدهٔ BCH: ${report.bchCorrections}
 BBFRAME پذیرفته‌شده: ${report.bbFramesAccepted}
+سرآیندهای نامعتبر TS حذف‌شده: ${report.invalidTsHeaders}
+ناهنجاری‌های Continuity Counter در PIDها: ${report.tsContinuityErrors}
 
 $lines
 
