@@ -1,7 +1,7 @@
 name: Build Touch-QPSK Android APK
 on:
   push:
-    branches: [ "touch-qpsk-v2" ]
+    branches: [ "touch-qpsk-v2", "touch-qpsk-project-fix" ]
   workflow_dispatch:
 permissions:
   contents: read
