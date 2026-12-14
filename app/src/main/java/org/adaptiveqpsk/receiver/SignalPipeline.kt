@@ -9,7 +9,8 @@ data class PipelineReport(
     val timingOffset: Int, val carrierPhase: Double, val symbols: Int,
     val outputBytes: Int, val tsPackets: Int, val plHeaderOffset: Int, val plHeaderScore: Double,
     val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val plPayloadSymbols: Int, val plFrameValid: Boolean,
-    val ldpcSuccess: Boolean, val ldpcIterations: Int, val ldpcUnsatisfiedChecks: Int, val ldpcInformationBits: Int, val notes: List<String>,
+    val ldpcSuccess: Boolean, val ldpcIterations: Int, val ldpcUnsatisfiedChecks: Int, val ldpcInformationBits: Int,
+    val bchSuccess: Boolean, val bchCorrections: Int, val bbFramesAccepted: Int, val notes: List<String>,
     val transportStream: ByteArray
 )
 
@@ -43,9 +44,17 @@ object SignalPipeline {
         val ldpc = if (soft != null && pls.info != null)
             DvbS2Ldpc.decode(soft.llr, pls.info.modcod, pls.info.shortFrame, 12)
             else DvbS2LdpcResult(false, ByteArray(0), 0, -1, "LDPC skipped: no complete QPSK XFECFRAME.")
+        val bchParams = pls.info?.let { DvbS2Bch.parameters(it.modcod, it.shortFrame) }
+        val bch = if (ldpc.success && bchParams != null)
+            DvbS2Bch.decode(ldpc.informationBits, bchParams)
+            else DvbS2BchResult(false, ByteArray(0), -1, "BCH skipped: LDPC did not converge or parameters are unavailable.")
+        val bb = if (bch.success && bchParams != null)
+            DvbS2Baseband.decodeBchOutput(bch.informationBits, bchParams.k)
+            else null
         val carrier = costasQpsk(timing.second)
         val bytes = qpskBitsToBytes(carrier.first)
-        val ts = extractTransportStream(bytes)
+        val rawTsCandidate = extractTransportStream(bytes)
+        val ts = bb?.transportStream ?: ByteArray(0)
         val notes = mutableListOf<String>()
         notes += "AGC: complex RMS normalization applied."
         notes += "Adaptive complex correlator: lag=${corr.first}, normalized score=" +
@@ -65,14 +74,17 @@ object SignalPipeline {
         if (soft != null) notes += "Soft QPSK demapper: ${soft.llr.size} LLRs; estimated noise variance=" +
             "%.5f".format(Locale.US, soft.noiseVariance) + "."
         notes += ldpc.message
+        notes += bch.message
+        if (bb != null) notes.addAll(bb.messages)
         notes += "Decision-directed QPSK carrier loop: residual phase="
             "%.4f".format(Locale.US, carrier.second) + " rad."
         notes += "QPSK hard decisions: ${carrier.first.size} bits, ${bytes.size} bytes."
-        notes += if (ts.isNotEmpty()) "188-byte MPEG-TS sync candidate: ${ts.size / 188} packets; this byte-level candidate is not yet validated as DVB-S2 output because LDPC/BCH decoding is not connected."
-                  else "No validated 188-byte MPEG-TS packet sequence was recovered."
-        notes += "DVB-S2 LDPC/BCH decoding and BBFRAME reconstruction remain required before a recovered transport stream can be treated as valid DVB-S2 content."
+        notes += if (rawTsCandidate.isNotEmpty()) "Raw hard-decision byte stream contains ${rawTsCandidate.size / 188} TS-like sync packets; these are not used for playback."
+                  else "No raw TS-like sync candidate found."
+        notes += if (ts.isNotEmpty()) "Validated BBFRAME path produced ${ts.size / 188} reconstructed MPEG-TS packet(s)."
+                  else "No playback TS emitted: the LDPC → BCH → BBFRAME path did not produce a validated transport stream."
         return PipelineReport(x.size, corr.first, corr.second, timing.first.roundToInt(),
-            carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, notes, ts)
+            carrier.second, carrier.first.size / 2, ts.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, notes, ts)
     }
 
     private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
