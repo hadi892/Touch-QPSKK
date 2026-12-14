@@ -9,7 +9,6 @@ import android.widget.*
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -53,34 +52,6 @@ class MainActivity : Activity() {
             hint = "نرخ نماد (نماد/ثانیه)"
             setText("1000000")
             inputType = 8192
-        }
-        val synthetic = Button(this).apply {
-            text = "آزمون خودکار با سیگنال QPSK مصنوعی"
-            setOnClickListener {
-                try {
-                    status.text = "در حال ساخت سیگنال آزمایشی و اجرای زنجیره..."
-                    val samplesPerSymbol = 4
-                    val iq = SyntheticSignal.create()
-                    val complex = Array(iq.size / 2) { i -> ComplexSample(iq[2 * i], iq[2 * i + 1]) }
-                    val template = complex.copyOfRange(1000, 1100)
-                    val hit = AdaptiveSignatureSearch.search(
-                        complex.copyOfRange(0, 4000), listOf(template), maxDelay = 2000, delayStep = 4
-                    )
-                    val report = SignalPipeline.process(iq, 4_000_000.0, 1_000_000.0)
-                    val searchLine = if (hit == null) "جست‌وجوی امضای تطبیقی: بدون قلهٔ معتبر"
-                        else "جست‌وجوی امضای تطبیقی: تأخیر=" + hit.delay +
-                            "، فاز=" + "%.3f".format(Locale.US, hit.phaseRadians) +
-                            " rad، امتیاز=" + "%.4f".format(Locale.US, hit.score)
-                    status.text = "آزمون نرم‌افزاری (نه دریافت ماهواره‌ای)\\n" + searchLine + "\\n" +
-                        report.notes.joinToString("\\n") +
-                        "\\n\\nنمادهای پردازش‌شده: " + report.symbols +
-                        "\\nبسته‌های TS معتبرِ هم‌تراز: " + report.tsPackets +
-                        "\\nاین آزمون صحت الگوریتم DSP را بررسی می‌کند؛ محتوای تلویزیونی زنده تولید نمی‌کند."
-                    lastTs = null
-                } catch (e: Exception) {
-                    status.text = "خطا در آزمون مصنوعی: " + e.message
-                }
-            }
         }
         val run = Button(this).apply {
             text = "اجرای زنجیرهٔ دریافت"
