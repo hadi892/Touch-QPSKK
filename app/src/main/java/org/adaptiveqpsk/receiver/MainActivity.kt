@@ -274,6 +274,8 @@ PAT معتبر: ${report.patFound}
 PMT معتبر: ${report.pmtFound} (PID=${report.pmtPid})
 PIDهای ویدئو: ${report.videoPids.ifBlank { "—" }}
 PIDهای صدا: ${report.audioPids.ifBlank { "—" }}
+کُدک‌های ویدئو: ${report.videoCodecs.ifBlank { "نامشخص" }}
+کُدک‌های صدا: ${report.audioCodecs.ifBlank { "نامشخص" }}
 
 $lines
 
