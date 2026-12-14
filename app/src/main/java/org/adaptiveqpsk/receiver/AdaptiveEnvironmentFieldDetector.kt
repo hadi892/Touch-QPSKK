@@ -36,6 +36,20 @@ fun AdaptiveDetectionResult.toInterleavedFloat32(): FloatArray {
     return output
 }
 
+/**
+ * Uniform, time-aligned stage-2 matched-filter output. One coefficient is retained
+ * for every examined offset; offsets rejected by stage 1 are explicit complex zeroes.
+ * This preserves timing and does not interpolate missing observations.
+ */
+fun AdaptiveDetectionResult.toTimeAlignedFloat32(): FloatArray {
+    val output = FloatArray(frames.size * 2)
+    frames.forEachIndexed { index, frame ->
+        output[index * 2] = frame.iq.i.toFloat()
+        output[index * 2 + 1] = frame.iq.q.toFloat()
+    }
+    return output
+}
+
 /** Little-endian byte representation accepted by the receiver's existing I/Q file reader. */
 fun AdaptiveDetectionResult.toIqFloat32LeBytes(): ByteArray {
     val samples = toInterleavedFloat32()
@@ -226,8 +240,8 @@ object AdaptiveEnvironmentFieldDetector {
                 }
                 fieldScore = bestField?.second?.second ?: 0.0
                 fieldPresent = fieldScore >= fieldThreshold
-                if (fieldPresent) {
-                    fieldOffsetInWindow = bestField!!.first
+                if (bestField != null) {
+                    fieldOffsetInWindow = bestField.first
                     coefficient = bestField.second.first
                 }
             }
