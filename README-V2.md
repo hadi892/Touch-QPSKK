@@ -16,3 +16,10 @@ No synthetic RF data, fabricated measurements, or simulated reception are genera
 
 ## Build
 The GitHub Actions workflow on branch touch-qpsk-v2 builds a debug APK and uploads it as an artifact.
+
+
+## Adaptive observer V1
+- Adds an Android sensor observer screen, reading actual SensorEvent streams available on the device.
+- Adds staged matched-filter analysis: environmental sensor channels, magnetic-field sensor, temporal changes, vector orientation features, and magnetic-vector magnitude patterns.
+- Learns a candidate template from a discovery segment and evaluates it on a held-out segment; thresholds are adjusted from baseline dispersion.
+- The magnetic-field sensor is not a Ku-band receiver; vector orientation is not RF carrier phase. This version is an observer/analysis foundation, not a DVB-S2 receiver and does not claim live-TV reception.
