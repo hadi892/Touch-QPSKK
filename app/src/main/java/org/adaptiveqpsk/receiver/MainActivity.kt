@@ -58,6 +58,14 @@ class MainActivity : Activity() {
             text = "اجرای زنجیرهٔ دریافت"
             setOnClickListener { runPipeline(sampleRate.text.toString(), symbolRate.text.toString()) }
         }
+        val play = Button(this).apply {
+            text = "پخش تصویر و صدای MPEG-TS"
+            setOnClickListener {
+                val f = lastTs
+                if (f == null || !f.exists() || f.length() < 188L) toast("جریان MPEG-TS قابل پخش موجود نیست.")
+                else startActivity(Intent(this@MainActivity, TsPlayerActivity::class.java).putExtra("ts_path", f.absolutePath))
+            }
+        }
         val export = Button(this).apply {
             text = "ذخیرهٔ MPEG-TS استخراج‌شده"
             setOnClickListener {
@@ -73,7 +81,7 @@ class MainActivity : Activity() {
             text = "فایل I/Q انتخاب نشده است. قالب ورودی: complex float32 به ترتیب I,Q و little-endian."
         }
         root.addView(choose); root.addView(sampleRate); root.addView(symbolRate)
-        root.addView(run); root.addView(export); root.addView(status)
+        root.addView(run); root.addView(play); root.addView(export); root.addView(status)
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
