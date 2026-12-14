@@ -76,6 +76,9 @@ object SignalPipeline {
         notes += plFrame.message
         if (soft != null) notes += "Soft QPSK demapper: ${soft.llr.size} LLRs; estimated noise variance=" +
             "%.5f".format(Locale.US, soft.noiseVariance) + "."
+        if (soft != null) notes += "Payload decision-directed Costas loop: residual frequency=" +
+            "%.8g".format(Locale.US, soft.residualFrequencyOffsetPerSymbol) + " rad/symbol; residual phase=" +
+            "%.5f".format(Locale.US, soft.residualPhase) + " rad."
         notes += ldpc.message
         notes += bch.message
         if (bb != null) notes.addAll(bb.messages)
