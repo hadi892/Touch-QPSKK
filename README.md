@@ -8,7 +8,7 @@ An Android signal-processing project focused on adaptive discovery and digital s
 3. Root-raised-cosine matched filtering, symbol timing phase selection, and decision-directed QPSK carrier/phase feedback.
 4. QPSK hard-decision demodulation.
 5. MPEG-TS 188-byte sync-packet alignment and extraction.
-6. DVB-S2 PLFRAME, BCH and LDPC decoding, service parsing, and audio/video playback remain planned stages and are not implemented in this build.
+6. DVB-S2 PLFRAME, BCH and LDPC decoding, DVB-S2 PLFRAME/FEC and service parsing remain planned stages. An Android Media3 player is wired to play an extracted MPEG-TS file when a valid stream is available.
 
 ## Input format
 Select a raw file containing interleaved complex float32 samples in little-endian order: I0,Q0,I1,Q1,... . Set sample rate and symbol rate; this prototype requires at least two samples per symbol.
