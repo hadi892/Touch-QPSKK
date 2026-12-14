@@ -11,42 +11,58 @@ data class PipelineReport(
     val transportStream: ByteArray
 )
 
+/**
+ * Blind baseband analysis for already digitized complex I/Q.
+ * This class does not create observations or synthesize an RF input.
+ */
 object SignalPipeline {
     fun process(iq: FloatArray, sampleRate: Double, symbolRate: Double): PipelineReport {
         require(iq.size >= 4096 && iq.size % 2 == 0) { "I/Q input is too short or malformed." }
-        require(sampleRate > 0 && symbolRate > 0 && sampleRate / symbolRate >= 2.0) {
-            "For this timing-recovery prototype, sample rate must be at least 2 samples/symbol."
+        val sps = sampleRate / symbolRate
+        require(sampleRate > 0 && symbolRate > 0 && sps >= 2.0 && sps.isFinite()) {
+            "Sample rate must be at least 2 samples/symbol."
         }
         val x = Array(iq.size / 2) { ComplexSample(iq[it * 2], iq[it * 2 + 1]) }
-        val lagResult = adaptiveCorrelator(x)
-        val sps = sampleRate / symbolRate
-        val matched = rootRaisedCosineFilter(x, sps)
-        val timing = recoverTiming(matched, sps)
+        require(x.all { it.re.isFinite() && it.im.isFinite() }) { "I/Q contains NaN or infinite values." }
+
+        val normalized = normalizeRms(x)
+        val corr = adaptiveCorrelator(normalized)
+        val matched = rootRaisedCosineFilter(normalized, sps)
+        val timing = gardnerTimingRecovery(matched, sps)
         val carrier = costasQpsk(timing.second)
         val bytes = qpskBitsToBytes(carrier.first)
         val ts = extractTransportStream(bytes)
         val notes = mutableListOf<String>()
-        notes += "Correlator: strongest normalized complex autocorrelation lag=" + lagResult.first +
-            ", score=" + "%.4f".format(Locale.US, lagResult.second)
-        notes += "Matched filter: root-raised-cosine; selected timing phase=" + timing.first
-        notes += "Carrier loop: decision-directed QPSK Costas loop; residual phase=" +
-            "%.4f".format(Locale.US, carrier.second) + " rad"
-        notes += "QPSK hard decisions produced " + carrier.first.size + " bits (" + bytes.size + " bytes)."
-        notes += if (ts.isNotEmpty()) "MPEG-TS sync extraction found " + (ts.size / 188) + " aligned packets."
-                  else "No 188-byte MPEG-TS packet sync was found in the demodulated bytes."
-        notes += "DVB-S2 BBFRAME, BCH and LDPC decoding are not implemented yet; QPSK decisions alone are not a DVB-S2 decoder."
-        return PipelineReport(x.size, lagResult.first, lagResult.second, timing.first,
+        notes += "AGC: complex RMS normalization applied."
+        notes += "Adaptive complex correlator: lag=${corr.first}, normalized score=" +
+            "%.5f".format(Locale.US, corr.second)
+        notes += "RRC matched filter: roll-off 0.35; Gardner fractional timing recovery; initial phase=" +
+            "%.3f".format(Locale.US, timing.first) + " samples."
+        notes += "Decision-directed QPSK carrier loop: residual phase=" +
+            "%.4f".format(Locale.US, carrier.second) + " rad."
+        notes += "QPSK hard decisions: ${carrier.first.size} bits, ${bytes.size} bytes."
+        notes += if (ts.isNotEmpty()) "Validated MPEG-TS sync: ${ts.size / 188} packets (188 bytes each)."
+                  else "No validated 188-byte MPEG-TS packet sequence was recovered."
+        notes += "DVB-S2 PLHEADER/PLFRAME, LDPC, BCH and BBFRAME decoding are separate required stages and are not represented by TS sync detection."
+        return PipelineReport(x.size, corr.first, corr.second, timing.first.roundToInt(),
             carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, notes, ts)
+    }
+
+    private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
+        var power = 0.0
+        for (v in x) power += v.re * v.re + v.im * v.im
+        val rms = sqrt(power / x.size).coerceAtLeast(1e-12)
+        val gain = (1.0 / rms).coerceIn(1e-4, 1e4)
+        return Array(x.size) { ComplexSample((x[it].re * gain).toFloat(), (x[it].im * gain).toFloat()) }
     }
 
     private fun adaptiveCorrelator(x: Array<ComplexSample>): Pair<Int, Double> {
         val maxLag = min(512, x.size / 8)
+        val step = max(1, x.size / 24000)
         var bestLag = 1
         var best = 0.0
         for (lag in 1..maxLag) {
-            var ar = 0.0; var ai = 0.0; var p1 = 0.0; var p2 = 0.0
-            val step = max(1, x.size / 12000)
-            var n = 0
+            var ar = 0.0; var ai = 0.0; var p1 = 0.0; var p2 = 0.0; var n = 0
             var i = 0
             while (i + lag < x.size) {
                 val a = x[i]; val b = x[i + lag]
@@ -56,17 +72,17 @@ object SignalPipeline {
                 p2 += b.re * b.re + b.im * b.im
                 n++; i += step
             }
-            val score = hypot(ar, ai) / sqrt(max(1e-20, p1 * p2))
+            val score = hypot(ar, ai) / sqrt(max(1e-24, p1 * p2))
             if (n > 8 && score > best) { best = score; bestLag = lag }
         }
-        return bestLag to best
+        return bestLag to best.coerceIn(0.0, 1.0)
     }
 
     private fun rootRaisedCosineFilter(x: Array<ComplexSample>, sps: Double): Array<ComplexSample> {
         val half = max(8, ceil(4 * sps).toInt().coerceAtMost(128))
-        val taps = FloatArray(half * 2 + 1)
+        val taps = DoubleArray(half * 2 + 1)
         val beta = 0.35
-        var sum = 0.0
+        var energy = 0.0
         for (k in taps.indices) {
             val t = (k - half) / sps
             val v = when {
@@ -78,9 +94,10 @@ object SignalPipeline {
                     4 * beta * t * cos(Math.PI * t * (1 + beta))) /
                     (Math.PI * t * (1 - (4 * beta * t).pow(2)))
             }
-            taps[k] = v.toFloat(); sum += v
+            taps[k] = v; energy += v * v
         }
-        for (i in taps.indices) taps[i] = (taps[i] / sum).toFloat()
+        val scale = 1.0 / sqrt(energy.coerceAtLeast(1e-20))
+        for (k in taps.indices) taps[k] *= scale
         return Array(x.size) { n ->
             var re = 0.0; var im = 0.0
             for (k in taps.indices) {
@@ -91,26 +108,32 @@ object SignalPipeline {
         }
     }
 
-    private fun recoverTiming(x: Array<ComplexSample>, sps: Double): Pair<Int, Array<ComplexSample>> {
-        val step = sps.roundToInt().coerceAtLeast(2)
-        var bestOffset = 0
-        var bestScore = Double.NEGATIVE_INFINITY
-        for (offset in 0 until step) {
-            var decision = 0.0; var mid = 0.0; var n = 0
-            var p = offset
-            while (p + step < x.size) {
-                val a = x[p]; val b = x[p + step / 2]
-                decision += abs(a.re) + abs(a.im)
-                mid += abs(b.re) + abs(b.im)
-                n++; p += step
-            }
-            val score = if (n > 2) decision / n - mid / n else 0.0
-            if (score > bestScore) { bestScore = score; bestOffset = offset }
+    /** Gardner TED with linear fractional-delay interpolation and a bounded omega loop. */
+    private fun gardnerTimingRecovery(x: Array<ComplexSample>, nominalSps: Double): Pair<Double, Array<ComplexSample>> {
+        fun interp(t: Double): ComplexSample {
+            val i = floor(t).toInt().coerceIn(0, x.lastIndex - 1)
+            val f = (t - i).coerceIn(0.0, 1.0)
+            return ComplexSample(
+                (x[i].re * (1 - f) + x[i + 1].re * f).toFloat(),
+                (x[i].im * (1 - f) + x[i + 1].im * f).toFloat()
+            )
         }
+        var omega = nominalSps
+        var t = nominalSps
         val out = ArrayList<ComplexSample>()
-        var p = bestOffset
-        while (p < x.size) { out.add(x[p]); p += step }
-        return bestOffset to out.toTypedArray()
+        val kp = 0.012 * nominalSps
+        val ki = 0.00008
+        while (t + omega / 2.0 < x.size - 1) {
+            val early = interp(t - omega / 2.0)
+            val onTime = interp(t)
+            val late = interp(t + omega / 2.0)
+            out.add(onTime)
+            val error = ((early.re - late.re) * onTime.re +
+                (early.im - late.im) * onTime.im).toDouble()
+            omega = (omega + ki * error).coerceIn(nominalSps * 0.98, nominalSps * 1.02)
+            t += omega + kp * error.coerceIn(-2.0, 2.0)
+        }
+        return (t - nominalSps) to out.toTypedArray()
     }
 
     private fun costasQpsk(x: Array<ComplexSample>): Pair<BooleanArray, Double> {
@@ -125,7 +148,7 @@ object SignalPipeline {
             val im = x[i].im * c - x[i].re * s
             val error = (if (re >= 0) 1.0 else -1.0) * im -
                 (if (im >= 0) 1.0 else -1.0) * re
-            frequency += beta * error
+            frequency = (frequency + beta * error).coerceIn(-0.25, 0.25)
             phase = wrapPhase(phase + frequency + alpha * error)
             bits[i * 2] = re < 0
             bits[i * 2 + 1] = im < 0
@@ -150,21 +173,43 @@ object SignalPipeline {
         return out
     }
 
+    /** Require five sync bytes and reject transport packets with transport_error_indicator set. */
     private fun extractTransportStream(data: ByteArray): ByteArray {
+        val stride = 188
         var start = -1
-        for (i in 0 until max(0, data.size - 188 * 3)) {
-            if ((data[i].toInt() and 255) == 0x47 &&
-                (data[i + 188].toInt() and 255) == 0x47 &&
-                (data[i + 376].toInt() and 255) == 0x47) { start = i; break }
+        for (i in 0..max(0, data.size - stride * 5)) {
+            var valid = true
+            for (k in 0 until 5) {
+                val at = i + k * stride
+                if ((data[at].toInt() and 0xff) != 0x47 ||
+                    (data[at + 1].toInt() and 0x80) != 0) { valid = false; break }
+            }
+            if (valid) { start = i; break }
         }
         if (start < 0) return ByteArray(0)
-        val count = (data.size - start) / 188
-        val out = ByteArray(count * 188)
-        for (p in 0 until count) {
-            val at = start + p * 188
-            if ((data[at].toInt() and 255) != 0x47) break
-            data.copyInto(out, p * 188, at, at + 188)
+        val packets = ArrayList<ByteArray>()
+        var at = start
+        while (at + stride <= data.size) {
+            if ((data[at].toInt() and 0xff) == 0x47 &&
+                (data[at + 1].toInt() and 0x80) == 0) {
+                packets.add(data.copyOfRange(at, at + stride))
+                at += stride
+            } else {
+                var next = at + 1
+                while (next + stride * 4 < data.size) {
+                    var ok = true
+                    for (k in 0 until 5) if ((data[next + k * stride].toInt() and 0xff) != 0x47) {
+                        ok = false; break
+                    }
+                    if (ok) break
+                    next++
+                }
+                if (next + stride * 4 >= data.size) break
+                at = next
+            }
         }
-        return out
+        return ByteArray(packets.size * stride).also { out ->
+            packets.forEachIndexed { index, packet -> packet.copyInto(out, index * stride) }
+        }
     }
 }
