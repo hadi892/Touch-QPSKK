@@ -1,5 +1,7 @@
 package org.adaptiveqpsk.receiver
 
+import kotlin.math.abs
+
 /**
  * DVB-S2 QC-LDPC parity-address tables from ETSI EN 302 307-1 Annex B.
  * Table naming follows gr-dvbs2rx; the Kotlin decoder is independently implemented.
