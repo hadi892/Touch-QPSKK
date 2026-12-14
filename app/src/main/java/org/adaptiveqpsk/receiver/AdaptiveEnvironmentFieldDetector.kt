@@ -11,7 +11,11 @@ data class AdaptiveDetectionFrame(
     val environmentPresent: Boolean,
     val fieldScore: Double,
     val fieldPresent: Boolean,
-    /** Matched-filter complex coefficient; zero when either detection stage fails. */
+    /** Stage-1 complex coefficient for the environment template. */
+    val environmentIq: ComplexIqPoint,
+    /** Best field-template start position relative to the environment window; -1 if not evaluated. */
+    val fieldOffsetInWindow: Int,
+    /** Stage-2 complex coefficient; zero when either detection stage fails. */
     val iq: ComplexIqPoint
 )
 
@@ -49,11 +53,11 @@ fun AdaptiveDetectionResult.toIqFloat32LeBytes(): ByteArray {
  */
 fun AdaptiveDetectionResult.toIndexedDetectionBytes(): ByteArray {
     val headerBytes = 16
-    val recordBytes = 24
+    val recordBytes = 36
     val buffer = java.nio.ByteBuffer.allocate(headerBytes + frames.size * recordBytes)
         .order(java.nio.ByteOrder.LITTLE_ENDIAN)
     buffer.put(byteArrayOf(0x41, 0x44, 0x51, 0x31)) // "ADQ1"
-    buffer.putInt(1) // format version
+    buffer.putInt(2) // format version
     buffer.putInt(frames.size)
     buffer.putInt(recordBytes)
     frames.forEach { frame ->
@@ -64,8 +68,11 @@ fun AdaptiveDetectionResult.toIndexedDetectionBytes(): ByteArray {
         if (frame.environmentPresent) flags = flags or 1
         if (frame.fieldPresent) flags = flags or 2
         buffer.putInt(flags)
+        buffer.putFloat(frame.environmentIq.i.toFloat())
+        buffer.putFloat(frame.environmentIq.q.toFloat())
         buffer.putFloat(frame.iq.i.toFloat())
         buffer.putFloat(frame.iq.q.toFloat())
+        buffer.putInt(frame.fieldOffsetInWindow)
     }
     return buffer.array()
 }
@@ -202,27 +209,32 @@ object AdaptiveEnvironmentFieldDetector {
 
             var fieldScore = 0.0
             var coefficient = ComplexIqPoint(0.0, 0.0)
+            var fieldOffsetInWindow = -1
             var fieldPresent = false
             if (environmentPresent) {
                 // Search the full environment window for the strongest field-template
                 // response rather than assuming the field response starts at offset zero.
-                var bestField: Pair<ComplexIqPoint, Double>? = null
+                var bestField: Pair<Int, Pair<ComplexIqPoint, Double>>? = null
                 for (start in 0..(envWindow.size - fieldTemplate.size)) {
                     val candidate = correlate(
                         envWindow.copyOfRange(start, start + fieldTemplate.size),
                         fieldTemplate
                     )
-                    if (bestField == null || candidate.second > bestField.second) {
-                        bestField = candidate
+                    if (bestField == null || candidate.second > bestField.second.second) {
+                        bestField = start to candidate
                     }
                 }
-                fieldScore = bestField?.second ?: 0.0
+                fieldScore = bestField?.second?.second ?: 0.0
                 fieldPresent = fieldScore >= fieldThreshold
-                if (fieldPresent) coefficient = bestField!!.first
+                if (fieldPresent) {
+                    fieldOffsetInWindow = bestField!!.first
+                    coefficient = bestField.second.first
+                }
             }
 
             frames += AdaptiveDetectionFrame(
-                offset, env.second, environmentPresent, fieldScore, fieldPresent, coefficient
+                offset, env.second, environmentPresent, fieldScore, fieldPresent,
+                env.first, fieldOffsetInWindow, coefficient
             )
             offset += hop
         }
