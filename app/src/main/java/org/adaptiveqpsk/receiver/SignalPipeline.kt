@@ -58,9 +58,9 @@ object SignalPipeline {
         notes += "Decision-directed QPSK carrier loop: residual phase="
             "%.4f".format(Locale.US, carrier.second) + " rad."
         notes += "QPSK hard decisions: ${carrier.first.size} bits, ${bytes.size} bytes."
-        notes += if (ts.isNotEmpty()) "Validated MPEG-TS sync: ${ts.size / 188} packets (188 bytes each)."
+        notes += if (ts.isNotEmpty()) "188-byte MPEG-TS sync candidate: ${ts.size / 188} packets; this byte-level candidate is not yet validated as DVB-S2 output because LDPC/BCH decoding is not connected."
                   else "No validated 188-byte MPEG-TS packet sequence was recovered."
-        notes += "DVB-S2 PLHEADER/PLFRAME, LDPC, BCH and BBFRAME decoding are separate required stages and are not represented by TS sync detection."
+        notes += "DVB-S2 LDPC/BCH decoding and BBFRAME reconstruction remain required before a recovered transport stream can be treated as valid DVB-S2 content."
         return PipelineReport(x.size, corr.first, corr.second, timing.first.roundToInt(),
             carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, notes, ts)
     }
