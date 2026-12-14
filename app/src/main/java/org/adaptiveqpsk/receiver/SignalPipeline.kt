@@ -4,9 +4,16 @@ import kotlin.math.*
 import java.util.Locale
 
 data class ComplexSample(val re: Float, val im: Float)
+private data class TimingRecoveryResult(
+    val correctionSamples: Double,
+    val estimatedSamplesPerSymbol: Double,
+    val tedRms: Double,
+    val symbols: Array<ComplexSample>
+)
 data class PipelineReport(
     val inputSamples: Int, val detectedLag: Int, val correlationPeak: Double,
-    val timingOffset: Int, val carrierPhase: Double, val carrierFrequencyOffsetPerSymbol: Double, val symbols: Int,
+    val timingOffset: Int, val estimatedSamplesPerSymbol: Double, val timingTedRms: Double,
+    val carrierPhase: Double, val carrierFrequencyOffsetPerSymbol: Double, val symbols: Int,
     val outputBytes: Int, val tsPackets: Int, val plHeaderOffset: Int, val plHeaderScore: Double,
     val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val plPayloadSymbols: Int, val plFrameValid: Boolean,
     val ldpcSuccess: Boolean, val ldpcIterations: Int, val ldpcUnsatisfiedChecks: Int, val ldpcInformationBits: Int,
@@ -32,7 +39,7 @@ object SignalPipeline {
         val corr = adaptiveCorrelator(normalized)
         val matched = rootRaisedCosineFilter(normalized, sps)
         val timing = gardnerTimingRecovery(matched, sps)
-        val carrierAcquisition = acquireQpskCarrier(timing.second)
+        val carrierAcquisition = acquireQpskCarrier(timing.symbols)
         val correctedSymbols = carrierAcquisition.second
         val plHeader = DvbS2PlSync.detect(correctedSymbols)
         val pls = if (plHeader.detected) DvbS2Pls.decode(correctedSymbols, plHeader.symbolOffset)
@@ -63,7 +70,7 @@ object SignalPipeline {
             "%.5f".format(Locale.US, corr.second)
         notes += "QPSK fourth-power carrier acquisition: CFO=" + "%.8g".format(Locale.US, carrierAcquisition.first) + " rad/symbol; correction applied before PLHEADER/PLSC."
         notes += "RRC matched filter: roll-off 0.35; Gardner fractional timing recovery; initial phase=" +
-            "%.3f".format(Locale.US, timing.first) + " samples."
+            "%.3f".format(Locale.US, timing.correctionSamples) + " samples."
         notes += if (plHeader.detected) "DVB-S2 PLHEADER correlation detected at symbol ${plHeader.symbolOffset}; normalized metric=" + "%.4f".format(Locale.US, plHeader.normalizedMetric) else "DVB-S2 PLHEADER correlation not confirmed; best metric=" + "%.4f".format(Locale.US, plHeader.normalizedMetric)
         notes += if (pls.decoded && pls.info != null) {
             val p = pls.info
@@ -89,8 +96,8 @@ object SignalPipeline {
                   else "No raw TS-like sync candidate found."
         notes += if (ts.isNotEmpty()) "Validated BBFRAME path produced ${ts.size / 188} reconstructed MPEG-TS packet(s)."
                   else "No playback TS emitted: the LDPC → BCH → BBFRAME path did not produce a validated transport stream."
-        return PipelineReport(x.size, corr.first, corr.second, timing.first.roundToInt(),
-            carrier.second, carrierAcquisition.first, carrier.first.size / 2, ts.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, notes, ts)
+        return PipelineReport(x.size, corr.first, corr.second, timing.correctionSamples.roundToInt(),
+            timing.estimatedSamplesPerSymbol, timing.tedRms, carrier.second, carrierAcquisition.first, carrier.first.size / 2, ts.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, notes, ts)
     }
 
     private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
@@ -154,7 +161,7 @@ object SignalPipeline {
     }
 
     /** Gardner TED with linear fractional-delay interpolation and a bounded omega loop. */
-    private fun gardnerTimingRecovery(x: Array<ComplexSample>, nominalSps: Double): Pair<Double, Array<ComplexSample>> {
+    private fun gardnerTimingRecovery(x: Array<ComplexSample>, nominalSps: Double): TimingRecoveryResult {
         fun interp(t: Double): ComplexSample {
             val i = floor(t).toInt().coerceIn(0, x.lastIndex - 1)
             val f = (t - i).coerceIn(0.0, 1.0)
@@ -166,6 +173,8 @@ object SignalPipeline {
         var omega = nominalSps
         var t = nominalSps
         var timingCorrection = 0.0
+        var tedErrorPower = 0.0
+        var tedErrorCount = 0
         val out = ArrayList<ComplexSample>()
         val kp = 0.012 * nominalSps
         val ki = 0.00008
@@ -176,12 +185,15 @@ object SignalPipeline {
             out.add(onTime)
             val error = ((early.re - late.re) * onTime.re +
                 (early.im - late.im) * onTime.im).toDouble()
+            tedErrorPower += error * error
+            tedErrorCount++
             omega = (omega + ki * error).coerceIn(nominalSps * 0.98, nominalSps * 1.02)
             val correction = kp * error.coerceIn(-2.0, 2.0)
             timingCorrection += correction
             t += omega + correction
         }
-        return timingCorrection to out.toTypedArray()
+        val tedRms = if (tedErrorCount > 0) sqrt(tedErrorPower / tedErrorCount) else 0.0
+        return TimingRecoveryResult(timingCorrection, omega, tedRms, out.toTypedArray())
     }
 
 
