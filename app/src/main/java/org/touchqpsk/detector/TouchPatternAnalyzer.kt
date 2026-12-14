@@ -28,46 +28,50 @@ object TouchPatternAnalyzer {
             "برای تحلیل اولیه حداقل ۴۰ رویداد لازم است؛ اکنون ${samples.size} رویداد ثبت شده است."
         )
 
-        val data = normalize(toRows(samples))
-        if (data.isEmpty()) return insufficient("ویژگی متغیری در داده‌ها وجود ندارد؛ دنبالهٔ ثابت قابل تحلیل نیست.")
-        val maxLag = minOf(100, data.size / 3)
-        if (maxLag < 2) return insufficient("طول دنباله برای جست‌وجوی تناوب کافی نیست.")
+        // Split raw rows before normalization: validation samples must not influence
+        // feature means, scales, or the selected lag.
+        val raw = toRows(samples)
+        val split = (raw.size * 2) / 3
+        if (split < 20 || raw.size - split < 10) {
+            return insufficient("برای جداسازی آموزش و اعتبارسنجی مستقل، دادهٔ بیشتری لازم است.")
+        }
+        val rawTrain = raw.subList(0, split)
+        val rawValidation = raw.subList(split, raw.size)
+        val (train, validation) = normalizeWithTraining(rawTrain, rawValidation)
+        if (train.isEmpty()) return insufficient("ویژگی متغیری در بخش آموزش وجود ندارد.")
+        if (validation.isEmpty()) return insufficient("بخش اعتبارسنجی پس از آماده‌سازی داده‌ای ندارد.")
 
-        val (lagBest, scoreBest, scoreSecond) = bestPeak(data, maxLag)
-        if (lagBest < 2 || !scoreBest.isFinite()) return insufficient("قلهٔ معتبر خودهم‌بستگی پیدا نشد.")
+        val maxLag = minOf(100, train.size / 3)
+        if (maxLag < 2) return insufficient("طول بخش آموزش برای جست‌وجوی تناوب کافی نیست.")
+        val (lagBest, scoreBest, scoreSecond) = bestPeak(train, maxLag)
+        if (lagBest < 2 || !scoreBest.isFinite()) return insufficient("قلهٔ معتبر خودهم‌بستگی در بخش آموزش پیدا نشد.")
 
-        val template = fold(data, lagBest)
-        val match = matchedPeak(data, template)
-        // Select lag/template on the first 2/3; evaluate the fixed choice on the final 1/3.
-        val split = (data.size * 2) / 3
-        val train = data.subList(0, split)
-        val validation = data.subList(split, data.size)
-        val trainMaxLag = minOf(100, train.size / 3)
-        val (trainingLag, trainingPeak, _) = if (trainMaxLag >= 2) bestPeak(train, trainMaxLag)
-            else Triple(-1, Double.NaN, Double.NaN)
-        val validationScore = if (trainingLag >= 2 && validation.size > trainingLag + 2)
-            correlation(validation, trainingLag) else Double.NaN
-        val validationMatch = if (trainingLag >= 2 && validation.size >= trainingLag)
-            matchedPeak(validation, fold(train, trainingLag)) else Double.NaN
+        val template = fold(train, lagBest)
+        val match = matchedPeak(train, template)
+        val validationScore = if (validation.size > lagBest + 2)
+            correlation(validation, lagBest) else Double.NaN
+        val validationMatch = if (validation.size >= lagBest)
+            matchedPeak(validation, template) else Double.NaN
         val validationText = if (validationScore.isFinite()) {
-            "آموزش زمانی: ${train.size} ردیف؛ اعتبارسنجی جدا: ${validation.size} ردیف\n" +
-                "تأخیر انتخاب‌شده فقط از آموزش: $trainingLag رویداد (قلهٔ آموزش: ${fmt(trainingPeak)})\n" +
-                "خودهم‌بستگی در بخش دیده‌نشده با همان تأخیر: ${fmt(validationScore)}\n" +
-                "مچ‌فیلتر قالب آموزش روی بخش دیده‌نشده: ${fmt(validationMatch)}"
-        } else "اعتبارسنجی مستقل ممکن نشد؛ بخش آموزش یا پایانی طول کافی ندارد."
+            "آموزش زمانی: ${train.size} ردیف؛ اعتبارسنجی جدا: ${validation.size} ردیف\\n" +
+                "تأخیر فقط از آموزش انتخاب شد: $lagBest رویداد (قلهٔ آموزش: ${fmt(scoreBest)})\\n" +
+                "خودهم‌بستگی بخش دیده‌نشده با همان تأخیر: ${fmt(validationScore)}\\n" +
+                "مچ‌فیلتر قالب آموزش روی بخش دیده‌نشده: ${fmt(validationMatch)}\\n" +
+                "میانگین و مقیاس ویژگی‌ها فقط از آموزش محاسبه شده‌اند."
+        } else "اعتبارسنجی مستقل ممکن نشد؛ بخش پایانی برای تأخیر انتخاب‌شده طول کافی ندارد."
         val contrast = if (scoreSecond.isFinite()) scoreBest - scoreSecond else 0.0
 
         val neighborPeak = max(
-            if (lagBest > 2) correlation(data, lagBest - 1) else Double.NEGATIVE_INFINITY,
-            if (lagBest < maxLag) correlation(data, lagBest + 1) else Double.NEGATIVE_INFINITY
+            if (lagBest > 2) correlation(train, lagBest - 1) else Double.NEGATIVE_INFINITY,
+            if (lagBest < maxLag) correlation(train, lagBest + 1) else Double.NEGATIVE_INFINITY
         )
         val neighborGap = if (neighborPeak.isFinite()) scoreBest - neighborPeak else 0.0
 
         val segmentReports = mutableListOf<Pair<Int, Double>>()
-        val segmentSize = data.size / 3
+        val segmentSize = train.size / 3
         if (segmentSize >= 30) {
             for (part in 0 until 3) {
-                val segment = data.subList(part * segmentSize, if (part == 2) data.size else (part + 1) * segmentSize)
+                val segment = train.subList(part * segmentSize, if (part == 2) train.size else (part + 1) * segmentSize)
                 val segmentMaxLag = minOf(maxLag, segment.size / 3)
                 if (segmentMaxLag >= 2) {
                     val (lag, score, _) = bestPeak(segment, segmentMaxLag)
@@ -104,11 +108,11 @@ object TouchPatternAnalyzer {
         }
         val msg = """
 تعداد رکوردهای تحلیل‌شده: ${samples.size}
-ویژگی‌های متغیر: ${data.first().size}
-قوی‌ترین تأخیر کلی: $lagBest رویداد
+ویژگی‌های متغیر: ${train.first().size}
+قوی‌ترین تأخیر انتخاب‌شده در آموزش: $lagBest رویداد
 خودهم‌بستگی قلهٔ اصلی: ${fmt(scoreBest)}
-اختلاف با دومین قله در کل جست‌وجو: ${fmt(contrast)}
-اختلاف قله با قلهٔ مجاور: ${fmt(neighborGap)}
+اختلاف با دومین قله در جست‌وجوی آموزش: ${fmt(contrast)}
+اختلاف قله با قلهٔ مجاور در آموزش: ${fmt(neighborGap)}
 امتیاز مچ‌فیلتر: ${fmt(match)}
 
 آزمون پایداری سه‌بخشی
@@ -178,6 +182,28 @@ $conditionText
     }
 
     private fun fmt(value: Double) = String.format(java.util.Locale.US, "%.3f", value)
+
+    private fun normalizeWithTraining(
+        trainingRows: List<DoubleArray>,
+        validationRows: List<DoubleArray>
+    ): Pair<List<DoubleArray>, List<DoubleArray>> {
+        if (trainingRows.isEmpty()) return emptyList<DoubleArray>() to emptyList()
+        val width = minOf(trainingRows.first().size, validationRows.firstOrNull()?.size ?: trainingRows.first().size)
+        val means = DoubleArray(width) { c -> trainingRows.map { it[c] }.average() }
+        val std = DoubleArray(width) { c ->
+            sqrt(trainingRows.map { (it[c] - means[c]) * (it[c] - means[c]) }.average())
+        }
+        val active = (0 until width).filter { std[it] > 1e-8 && std[it].isFinite() }
+        if (active.isEmpty()) return emptyList<DoubleArray>() to emptyList()
+
+        fun transform(rows: List<DoubleArray>): List<DoubleArray> = rows.map { row ->
+            DoubleArray(active.size) { j ->
+                val c = active[j]
+                ((row[c] - means[c]) / std[c]).coerceIn(-8.0, 8.0)
+            }
+        }
+        return transform(trainingRows) to transform(validationRows)
+    }
 
     private fun normalize(rows: List<DoubleArray>): List<DoubleArray> {
         if (rows.isEmpty()) return emptyList()
