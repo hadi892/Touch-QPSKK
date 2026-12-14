@@ -14,8 +14,12 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private var selectedUri: Uri? = null
+    private var environmentTemplateUri: Uri? = null
+    private var fieldTemplateUri: Uri? = null
     private var lastTs: File? = null
     private val openIq = 41
+    private val openEnvironmentTemplate = 42
+    private val openFieldTemplate = 43
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,31 +35,39 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, 18)
         })
         root.addView(TextView(this).apply {
-            text = "زنجیرهٔ پردازش سیگنال: جست‌وجوی تطبیقی، Correlator، فیلتر تطبیق‌یافته، بازیابی زمان و فاز، آشکارسازی PLHEADER، QPSK و MPEG-TS"
+            text = "زنجیرهٔ تطبیقی: Correlator، Matched Filter، بازیابی زمان و فاز، آشکارسازی QPSK و DVB-S2"
             textSize = 17f
             setPadding(0, 0, 0, 18)
         })
+
         val choose = Button(this).apply {
-            text = "انتخاب فایل نمونه‌های I/Q"
-            setOnClickListener {
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }, openIq)
-            }
+            text = "انتخاب فایل مشاهدهٔ مختلط I/Q"
+            setOnClickListener { chooseFile(openIq) }
+        }
+        val chooseEnvironment = Button(this).apply {
+            text = "انتخاب الگوی مرجع محیط"
+            setOnClickListener { chooseFile(openEnvironmentTemplate) }
+        }
+        val chooseField = Button(this).apply {
+            text = "انتخاب الگوی مرجع میدان"
+            setOnClickListener { chooseFile(openFieldTemplate) }
+        }
+        val detect = Button(this).apply {
+            text = "اجرای آشکارساز تطبیقی محیط و میدان"
+            setOnClickListener { runAdaptiveDetection() }
         }
         val sampleRate = EditText(this).apply {
-            hint = "نرخ نمونه‌برداری (نمونه/ثانیه)"
+            hint = "نرخ نمونه‌برداری ورودی (نمونه/ثانیه)"
             setText("2000000")
             inputType = 8192
         }
         val symbolRate = EditText(this).apply {
-            hint = "نرخ نماد (نماد/ثانیه)"
+            hint = "نرخ نماد DVB-S2 (نماد/ثانیه)"
             setText("1000000")
             inputType = 8192
         }
         val run = Button(this).apply {
-            text = "اجرای زنجیرهٔ دریافت"
+            text = "اجرای زنجیرهٔ DVB-S2 روی فایل I/Q انتخاب‌شده"
             setOnClickListener { runPipeline(sampleRate.text.toString(), symbolRate.text.toString()) }
         }
         val play = Button(this).apply {
@@ -78,20 +90,112 @@ class MainActivity : Activity() {
             textSize = 16f
             setTextIsSelectable(true)
             setPadding(0, 20, 0, 0)
-            text = "فایل I/Q انتخاب نشده است. قالب ورودی: complex float32 به ترتیب I,Q و little-endian."
+            text = "سه فایل برای آشکارسازی انتخاب نشده‌اند. قالب هر فایل: complex float32، ترتیب I سپس Q، little-endian."
         }
-        root.addView(choose); root.addView(sampleRate); root.addView(symbolRate)
-        root.addView(run); root.addView(play); root.addView(export); root.addView(status)
+        root.addView(choose)
+        root.addView(chooseEnvironment)
+        root.addView(chooseField)
+        root.addView(detect)
+        root.addView(sampleRate)
+        root.addView(symbolRate)
+        root.addView(run)
+        root.addView(play)
+        root.addView(export)
+        root.addView(status)
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun chooseFile(requestCode: Int) {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }, requestCode)
     }
 
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == openIq && resultCode == RESULT_OK) {
-            selectedUri = data?.data
-            status.text = "ورودی انتخاب شد: " + selectedUri +
-                "\nقالب: float32 little-endian، نمونه‌های I و Q به‌صورت متناوب."
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            openIq -> selectedUri = uri
+            openEnvironmentTemplate -> environmentTemplateUri = uri
+            openFieldTemplate -> fieldTemplateUri = uri
+        }
+        status.text = """
+فایل‌ها:
+مشاهده: ${selectedUri ?: "انتخاب نشده"}
+الگوی محیط: ${environmentTemplateUri ?: "انتخاب نشده"}
+الگوی میدان: ${fieldTemplateUri ?: "انتخاب نشده"}
+
+قالب هر سه فایل: زوج‌های I,Q از نوع float32 little-endian.
+        """.trimIndent()
+    }
+
+    private fun readComplexFile(uri: Uri): Array<ComplexSample> {
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("یکی از فایل‌ها قابل خواندن نیست.")
+        require(bytes.size >= 8 && bytes.size % 8 == 0) {
+            "هر فایل باید شامل زوج‌های کامل I/Q از نوع float32 باشد."
+        }
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val result = Array(bytes.size / 8) {
+            ComplexSample(buffer.float, buffer.float)
+        }
+        require(result.all { it.re.isFinite() && it.im.isFinite() }) {
+            "فایل I/Q شامل NaN یا مقدار بی‌نهایت است."
+        }
+        return result
+    }
+
+    private fun runAdaptiveDetection() {
+        val observationUri = selectedUri
+        val environmentUri = environmentTemplateUri
+        val fieldUri = fieldTemplateUri
+        if (observationUri == null || environmentUri == null || fieldUri == null) {
+            toast("فایل مشاهده، الگوی محیط و الگوی میدان را انتخاب کن.")
+            return
+        }
+        try {
+            status.text = "در حال اجرای جست‌وجوی تطبیقی و دو مرحلهٔ Correlator…"
+            val observation = readComplexFile(observationUri)
+            val environment = readComplexFile(environmentUri)
+            val field = readComplexFile(fieldUri)
+            val result = AdaptiveEnvironmentFieldDetector.detect(
+                observation, environment, field,
+                environmentThreshold = 0.70,
+                fieldThreshold = 0.70
+            )
+            val iqBytes = result.toIqFloat32LeBytes()
+            val outputFile = File(cacheDir, "adaptive-detected.iq")
+            outputFile.writeBytes(iqBytes)
+            val top = result.frames
+                .sortedByDescending { it.fieldScore }
+                .take(5)
+                .mapIndexed { index, frame ->
+                    "${index + 1}) offset=${frame.sampleOffset}, Env=${"%.4f".format(Locale.US, frame.environmentScore)}, Field=${"%.4f".format(Locale.US, frame.fieldScore)}, I/Q=(${"%.6g".format(Locale.US, frame.iq.i)}, ${"%.6g".format(Locale.US, frame.iq.q)})"
+                }.joinToString("\n")
+            status.text = """
+آشکارسازی تطبیقی کامل شد.
+نمونه‌های مشاهده: ${observation.size}
+پنجره‌های بررسی‌شده: ${result.frames.size}
+تشخیص محیط: ${result.environmentDetections}
+تشخیص میدان پس از محیط: ${result.fieldDetections}
+ضرایب مختلط معتبر: ${result.iq.size}
+آستانهٔ محیط و میدان: 0.70
+
+پنج امتیاز برتر:
+${top.ifBlank { "پنجره‌ای ثبت نشد." }}
+
+خروجی I/Q ضرایب آشکارسازی در فایل داخلی برنامه ذخیره شد:
+${outputFile.name}
+حجم: ${iqBytes.size} بایت
+
+نکتهٔ اتصال DVB-S2:
+این خروجی، ضریب مختلط هر تشخیص موفق است؛ چون فقط تشخیص‌های موفق را نگه می‌دارد، لزوماً نمونه‌های زمانی یکنواخت با نرخ سمبل DVB-S2 نیست. بنابراین برنامه آن را به‌اشتباه به‌عنوان موج QPSK پیوسته وارد رمزگشای DVB-S2 نمی‌کند. مرحلهٔ بعدی باید نگاشت زمان/نرخ نمونه و حفظ موقعیت پنجره‌ها را انجام دهد.
+            """.trimIndent()
+        } catch (e: Exception) {
+            status.text = "خطا در آشکارسازی تطبیقی: " + (e.message ?: "خطای نامشخص")
         }
     }
 
@@ -102,8 +206,8 @@ class MainActivity : Activity() {
             status.text = "در حال اجرای زنجیرهٔ Correlator و Matched Filter…"
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: error("فایل قابل خواندن نیست.")
-            require(bytes.size >= 16384 && bytes.size % 8 == 0) {
-                "فایل باید شامل زوج‌های کامل I/Q از نوع float32 باشد."
+            require(bytes.size >= 32768 && bytes.size % 8 == 0) {
+                "برای این زنجیره حداقل 4096 نمونهٔ مختلط I/Q لازم است."
             }
             val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val floats = FloatArray(bytes.size / 4) { buffer.float }
@@ -136,8 +240,7 @@ BBFRAME پذیرفته‌شده: ${report.bbFramesAccepted}
 
 $lines
 
-وضعیت DVB-S2:
-زنجیرهٔ PLHEADER، PLSC، استخراج payload، demapper نرم QPSK، LDPC، BCH و بازسازی BBFRAME به هم متصل شده است. پخش فقط پس از تولید TS از مسیر BBFRAME فعال می‌شود.
+پخش فقط پس از تولید TS معتبر از مسیر LDPC، BCH و BBFRAME فعال می‌شود.
             """.trimIndent()
             if (report.transportStream.isNotEmpty()) {
                 lastTs = File(cacheDir, "recovered-stream.ts").apply { writeBytes(report.transportStream) }
