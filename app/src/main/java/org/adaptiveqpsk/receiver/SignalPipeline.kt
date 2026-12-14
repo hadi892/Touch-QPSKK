@@ -133,7 +133,7 @@ object SignalPipeline {
             omega = (omega + ki * error).coerceIn(nominalSps * 0.98, nominalSps * 1.02)
             t += omega + kp * error.coerceIn(-2.0, 2.0)
         }
-        return (t - nominalSps) to out.toTypedArray()
+        return 0.0 to out.toTypedArray()
     }
 
     private fun costasQpsk(x: Array<ComplexSample>): Pair<BooleanArray, Double> {
@@ -176,6 +176,7 @@ object SignalPipeline {
     /** Require five sync bytes and reject transport packets with transport_error_indicator set. */
     private fun extractTransportStream(data: ByteArray): ByteArray {
         val stride = 188
+        if (data.size < stride * 5) return ByteArray(0)
         var start = -1
         for (i in 0..max(0, data.size - stride * 5)) {
             var valid = true
