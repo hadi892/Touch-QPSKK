@@ -57,11 +57,21 @@ object AdaptiveEnvironmentFieldDetector {
             var coefficient = ComplexIqPoint(0.0, 0.0)
             var fieldPresent = false
             if (environmentPresent) {
-                val fieldWindow = envWindow.copyOfRange(0, fieldTemplate.size)
-                val field = correlate(fieldWindow, fieldTemplate)
-                fieldScore = field.second
+                // Search the full environment window for the strongest field-template
+                // response rather than assuming the field response starts at offset zero.
+                var bestField: Pair<ComplexIqPoint, Double>? = null
+                for (start in 0..(envWindow.size - fieldTemplate.size)) {
+                    val candidate = correlate(
+                        envWindow.copyOfRange(start, start + fieldTemplate.size),
+                        fieldTemplate
+                    )
+                    if (bestField == null || candidate.second > bestField.second) {
+                        bestField = candidate
+                    }
+                }
+                fieldScore = bestField?.second ?: 0.0
                 fieldPresent = fieldScore >= fieldThreshold
-                if (fieldPresent) coefficient = field.first
+                if (fieldPresent) coefficient = bestField!!.first
             }
 
             frames += AdaptiveDetectionFrame(
