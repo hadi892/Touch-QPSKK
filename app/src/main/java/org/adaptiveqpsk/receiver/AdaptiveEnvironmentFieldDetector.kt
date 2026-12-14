@@ -1,0 +1,109 @@
+package org.adaptiveqpsk.receiver
+
+import kotlin.math.hypot
+import kotlin.math.sqrt
+
+data class ComplexIqPoint(val i: Double, val q: Double)
+
+data class AdaptiveDetectionFrame(
+    val sampleOffset: Int,
+    val environmentScore: Double,
+    val environmentPresent: Boolean,
+    val fieldScore: Double,
+    val fieldPresent: Boolean,
+    /** Matched-filter complex coefficient; zero when either detection stage fails. */
+    val iq: ComplexIqPoint
+)
+
+data class AdaptiveDetectionResult(
+    val frames: List<AdaptiveDetectionFrame>,
+    val environmentDetections: Int,
+    val fieldDetections: Int,
+    val iq: List<ComplexIqPoint>
+)
+
+/**
+ * Two-stage adaptive matched-filter detector.
+ *
+ * The observation must be a measured complex response. environmentTemplate and
+ * fieldTemplate are calibrated reference responses, not generated observations.
+ * The output I/Q values are complex matched-filter coefficients, not fabricated
+ * samples and not a substitute for a physical observation.
+ */
+object AdaptiveEnvironmentFieldDetector {
+    fun detect(
+        observation: Array<ComplexSample>,
+        environmentTemplate: Array<ComplexSample>,
+        fieldTemplate: Array<ComplexSample>,
+        environmentThreshold: Double = 0.70,
+        fieldThreshold: Double = 0.70,
+        hop: Int = maxOf(1, environmentTemplate.size / 4)
+    ): AdaptiveDetectionResult {
+        require(observation.isNotEmpty())
+        require(environmentTemplate.isNotEmpty() && fieldTemplate.isNotEmpty())
+        require(environmentTemplate.size <= observation.size)
+        require(fieldTemplate.size <= environmentTemplate.size)
+        require(environmentThreshold in 0.0..1.0 && fieldThreshold in 0.0..1.0)
+        require(hop > 0)
+
+        val frames = ArrayList<AdaptiveDetectionFrame>()
+        var offset = 0
+        while (offset + environmentTemplate.size <= observation.size) {
+            val envWindow = observation.copyOfRange(offset, offset + environmentTemplate.size)
+            val env = correlate(envWindow, environmentTemplate)
+            val environmentPresent = env.second >= environmentThreshold
+
+            var fieldScore = 0.0
+            var coefficient = ComplexIqPoint(0.0, 0.0)
+            var fieldPresent = false
+            if (environmentPresent) {
+                val fieldWindow = envWindow.copyOfRange(0, fieldTemplate.size)
+                val field = correlate(fieldWindow, fieldTemplate)
+                fieldScore = field.second
+                fieldPresent = fieldScore >= fieldThreshold
+                if (fieldPresent) coefficient = field.first
+            }
+
+            frames += AdaptiveDetectionFrame(
+                offset, env.second, environmentPresent, fieldScore, fieldPresent, coefficient
+            )
+            offset += hop
+        }
+
+        val iq = frames.filter { it.environmentPresent && it.fieldPresent }.map { it.iq }
+        return AdaptiveDetectionResult(
+            frames,
+            frames.count { it.environmentPresent },
+            frames.count { it.fieldPresent },
+            iq
+        )
+    }
+
+    /**
+     * Returns (complex least-squares amplitude, normalized matched-filter score).
+     * score = |<template, observation>| / (||template|| ||observation||).
+     */
+    private fun correlate(
+        observation: Array<ComplexSample>,
+        template: Array<ComplexSample>
+    ): Pair<ComplexIqPoint, Double> {
+        require(observation.size == template.size)
+        var dotI = 0.0
+        var dotQ = 0.0
+        var observationEnergy = 0.0
+        var templateEnergy = 0.0
+        for (index in observation.indices) {
+            val x = observation[index]
+            val h = template[index]
+            // conj(h) * x
+            dotI += h.re * x.re + h.im * x.im
+            dotQ += h.re * x.im - h.im * x.re
+            observationEnergy += x.re.toDouble() * x.re + x.im.toDouble() * x.im
+            templateEnergy += h.re.toDouble() * h.re + h.im.toDouble() * h.im
+        }
+        val denominator = sqrt((observationEnergy * templateEnergy).coerceAtLeast(1e-30))
+        val score = (hypot(dotI, dotQ) / denominator).coerceIn(0.0, 1.0)
+        val amplitudeDenominator = templateEnergy.coerceAtLeast(1e-30)
+        return ComplexIqPoint(dotI / amplitudeDenominator, dotQ / amplitudeDenominator) to score
+    }
+}
