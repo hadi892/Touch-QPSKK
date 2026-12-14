@@ -243,6 +243,7 @@ RMS خطای گذار فاز: ${qpskDiagnostics.transitionResidualRmsRad?.let { 
 تأخیر برتر Correlator: ${report.detectedLag}
 امتیاز هم‌بستگی: ${"%.5f".format(Locale.US, report.correlationPeak)}
 فاز زمان‌بندی انتخاب‌شده: ${report.timingOffset}
+برآورد CFO: ${"%.8g".format(Locale.US, report.carrierFrequencyOffsetPerSymbol)} رادیان بر نماد
 نمادهای QPSK: ${report.symbols}
 بایت‌های خروجی: ${report.outputBytes}
 بسته‌های TS هم‌تراز: ${report.tsPackets}
