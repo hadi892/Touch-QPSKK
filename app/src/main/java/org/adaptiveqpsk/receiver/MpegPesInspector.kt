@@ -21,15 +21,16 @@ object MpegPesInspector {
 
     fun inspect(ts: ByteArray, selectedPids: Set<Int>): List<PesPidReport> {
         if (selectedPids.isEmpty() || ts.size < PACKET_BYTES) return emptyList()
-        data class State(
-            val header = ByteArrayOutputStream(),
-            var starts = 0,
-            var pts = 0,
-            var dts = 0,
-            var malformed = 0,
-            var payloadBytes = 0L,
+        class State {
+            val header = ByteArrayOutputStream()
+            var starts = 0
+            var pts = 0
+            var dts = 0
+            var malformed = 0
+            var payloadBytes = 0L
+            var currentPesBytes = 0L
             val ids = LinkedHashSet<Int>()
-        )
+        }
         val states = selectedPids.associateWith { State() }.toMutableMap()
 
         fun finish(state: State) {
@@ -67,7 +68,7 @@ object MpegPesInspector {
                 state.malformed++
                 return
             }
-            state.payloadBytes += (h.size - totalHeader).toLong()
+            state.payloadBytes += (state.currentPesBytes - totalHeader).coerceAtLeast(0L)
         }
 
         var offset = 0
@@ -98,8 +99,10 @@ object MpegPesInspector {
             if (pusi) {
                 finish(state)
                 state.header.reset()
+                state.currentPesBytes = 0L
                 state.starts++
             }
+            if (state.starts > 0) state.currentPesBytes += (offset + PACKET_BYTES - payload).toLong()
             if (state.starts > 0 && state.header.size() < 64) {
                 val count = minOf(offset + PACKET_BYTES - payload, 64 - state.header.size())
                 if (count > 0) state.header.write(ts, payload, count)
