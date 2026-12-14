@@ -117,6 +117,63 @@ fun AdaptiveDetectionResult.analyzeTemporalContinuity(): AdaptiveStreamDiagnosti
     )
 }
 
+data class QpskStructureDiagnostics(
+    val usablePhases: Int,
+    val fourfoldPhaseCoherence: Double?,
+    val estimatedCommonPhaseOffsetRad: Double?,
+    val transitionCount: Int,
+    val qpskTransitionFitRatio: Double?,
+    val transitionResidualRmsRad: Double?
+)
+
+/**
+ * Tests fourfold phase symmetry and whether phase transitions are near multiples
+ * of pi/2 after estimating one common phase drift. This is a diagnostic only;
+ * sparse detection coefficients are not decoded as a DVB-S2 symbol stream.
+ */
+fun AdaptiveDetectionResult.analyzeQpskStructure(
+    maximumResidualRad: Double = Math.PI / 8.0
+): QpskStructureDiagnostics {
+    require(maximumResidualRad in 0.0..(Math.PI / 2.0))
+    val detected = frames.filter { it.environmentPresent && it.fieldPresent }
+    val phases = detected.mapNotNull { frame ->
+        val magnitude = hypot(frame.iq.i, frame.iq.q)
+        if (magnitude < 1e-12) null else kotlin.math.atan2(frame.iq.q, frame.iq.i)
+    }
+    if (phases.isEmpty()) {
+        return QpskStructureDiagnostics(0, null, null, 0, null, null)
+    }
+
+    var fourI = 0.0
+    var fourQ = 0.0
+    phases.forEach { phase ->
+        fourI += kotlin.math.cos(4.0 * phase)
+        fourQ += kotlin.math.sin(4.0 * phase)
+    }
+    val coherence = hypot(fourI, fourQ) / phases.size
+    val commonOffset = kotlin.math.atan2(fourQ, fourI) / 4.0
+
+    val residuals = ArrayList<Double>()
+    for (index in 1 until phases.size) {
+        var delta = phases[index] - phases[index - 1]
+        while (delta > Math.PI) delta -= 2.0 * Math.PI
+        while (delta < -Math.PI) delta += 2.0 * Math.PI
+        // Remove the estimated common phase drift, then fold to the nearest
+        // QPSK transition class (0, pi/2, pi, or 3pi/2).
+        var folded = delta - commonOffset
+        while (folded > Math.PI) folded -= 2.0 * Math.PI
+        while (folded < -Math.PI) folded += 2.0 * Math.PI
+        val nearest = kotlin.math.round(folded / (Math.PI / 2.0)) * (Math.PI / 2.0)
+        residuals += kotlin.math.abs(folded - nearest)
+    }
+    val fit = residuals.takeIf { it.isNotEmpty() }
+    val ratio = fit?.count { it <= maximumResidualRad }?.toDouble()?.div(fit.size)
+    val rms = fit?.let { sqrt(it.map { value -> value * value }.average()) }
+    return QpskStructureDiagnostics(
+        phases.size, coherence, commonOffset, residuals.size, ratio, rms
+    )
+}
+
 /**
  * Two-stage adaptive matched-filter detector.
  *
