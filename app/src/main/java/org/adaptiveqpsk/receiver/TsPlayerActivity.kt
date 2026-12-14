@@ -2,13 +2,13 @@ package org.adaptiveqpsk.receiver
 
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.app.Activity
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.io.File
 
-class TsPlayerActivity : ComponentActivity() {
+class TsPlayerActivity : Activity() {
     private var player: ExoPlayer? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
