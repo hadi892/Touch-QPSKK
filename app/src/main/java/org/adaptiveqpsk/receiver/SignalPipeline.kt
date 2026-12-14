@@ -8,7 +8,8 @@ data class PipelineReport(
     val inputSamples: Int, val detectedLag: Int, val correlationPeak: Double,
     val timingOffset: Int, val carrierPhase: Double, val symbols: Int,
     val outputBytes: Int, val tsPackets: Int, val plHeaderOffset: Int, val plHeaderScore: Double,
-    val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val plPayloadSymbols: Int, val plFrameValid: Boolean, val notes: List<String>,
+    val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val plPayloadSymbols: Int, val plFrameValid: Boolean,
+    val ldpcSuccess: Boolean, val ldpcIterations: Int, val ldpcUnsatisfiedChecks: Int, val ldpcInformationBits: Int, val notes: List<String>,
     val transportStream: ByteArray
 )
 
@@ -36,6 +37,12 @@ object SignalPipeline {
         val plFrame = if (pls.decoded && pls.info != null)
             DvbS2PlFrame.extract(timing.second, plHeader.symbolOffset, pls.info)
             else DvbS2PlFrameResult(false, emptyArray(), 0, "PLFRAME extraction skipped: no decoded PLSC.")
+        val soft = if (plFrame.valid && pls.info?.modulationBits == 2)
+            DvbS2Qpsk.demap(plFrame.payload)
+            else null
+        val ldpc = if (soft != null && pls.info != null)
+            DvbS2Ldpc.decode(soft.llr, pls.info.modcod, pls.info.shortFrame, 12)
+            else DvbS2LdpcResult(false, ByteArray(0), 0, -1, "LDPC skipped: no complete QPSK XFECFRAME.")
         val carrier = costasQpsk(timing.second)
         val bytes = qpskBitsToBytes(carrier.first)
         val ts = extractTransportStream(bytes)
@@ -55,6 +62,9 @@ object SignalPipeline {
             "No PLHEADER candidate: PLSC decoding skipped."
         }
         notes += plFrame.message
+        if (soft != null) notes += "Soft QPSK demapper: ${soft.llr.size} LLRs; estimated noise variance=" +
+            "%.5f".format(Locale.US, soft.noiseVariance) + "."
+        notes += ldpc.message
         notes += "Decision-directed QPSK carrier loop: residual phase="
             "%.4f".format(Locale.US, carrier.second) + " rad."
         notes += "QPSK hard decisions: ${carrier.first.size} bits, ${bytes.size} bytes."
@@ -62,7 +72,7 @@ object SignalPipeline {
                   else "No validated 188-byte MPEG-TS packet sequence was recovered."
         notes += "DVB-S2 LDPC/BCH decoding and BBFRAME reconstruction remain required before a recovered transport stream can be treated as valid DVB-S2 content."
         return PipelineReport(x.size, corr.first, corr.second, timing.first.roundToInt(),
-            carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, notes, ts)
+            carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, notes, ts)
     }
 
     private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
