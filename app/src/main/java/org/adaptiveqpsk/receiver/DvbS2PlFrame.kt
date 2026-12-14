@@ -28,25 +28,35 @@ object DvbS2PlFrame {
                 "Incomplete PLFRAME: expected ${pls.payloadSymbols} payload/pilot symbols."
             )
         }
-        val payload = ArrayList<ComplexSample>(pls.slots * 90)
+        val fullPayload = ArrayList<ComplexSample>(pls.payloadSymbols)
         var cursor = headerOffset + 90
         for (slot in 0 until pls.slots) {
-            for (i in 0 until 90) payload.add(symbols[cursor++])
+            repeat(90) { fullPayload.add(symbols[cursor++]) }
             if (pls.pilots && (slot + 1) % 16 == 0 && slot + 1 < pls.slots) {
-                cursor += 36
+                repeat(36) { fullPayload.add(symbols[cursor++]) }
             }
         }
-        if (cursor != expectedEnd || payload.size != pls.slots * 90) {
+        if (cursor != expectedEnd || fullPayload.size != pls.payloadSymbols) {
             return DvbS2PlFrameResult(
                 false, emptyArray(), 0,
                 "PLFRAME slot/pilot layout did not match the decoded PLS parameters."
             )
         }
-        val descrambled = descramble(payload.toTypedArray(), goldCode)
+        // DVB-S2 PL scrambling spans the entire payload, including pilot symbols.
+        // Descramble first; discard pilot blocks only after advancing the Gold sequence.
+        val allDescrambled = descramble(fullPayload.toTypedArray(), goldCode)
+        val payload = ArrayList<ComplexSample>(pls.slots * 90)
+        var descrambledCursor = 0
+        for (slot in 0 until pls.slots) {
+            repeat(90) { payload.add(allDescrambled[descrambledCursor++]) }
+            if (pls.pilots && (slot + 1) % 16 == 0 && slot + 1 < pls.slots) {
+                descrambledCursor += 36
+            }
+        }
         return DvbS2PlFrameResult(
-            true, descrambled, cursor - headerOffset,
-            "PLHEADER removed; ${pls.pilotBlocks} pilot blocks removed; " +
-                "${descrambled.size} XFECFRAME symbols descrambled (Gold code=$goldCode)."
+            true, payload.toTypedArray(), cursor - headerOffset,
+            "PLHEADER removed; ${pls.pilotBlocks} pilot blocks removed after PL descrambling; " +
+                "${payload.size} XFECFRAME symbols extracted (Gold code=$goldCode)."
         )
     }
 
