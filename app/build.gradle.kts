@@ -3,10 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 android {
-    namespace = "org.touchqpsk.detector"
+    namespace = "org.adaptiveqpsk.receiver"
     compileSdk = 36
     defaultConfig {
-        applicationId = "org.touchqpsk.detector"
+        applicationId = "org.adaptiveqpsk.receiver"
         minSdk = 26
         targetSdk = 36
         versionCode = 2
