@@ -15,13 +15,15 @@ Android application for adaptive analysis of externally acquired complex I/Q rec
 8. A separate DVB-S2 post-FEC BBFRAME processor: BBHEADER CRC/field validation, BB descrambling, SYNCD handling, TS packet reconstruction, and packet CRC reporting.
 9. Soft QPSK LLR demapping with decision-directed carrier tracking.
 10. DVB-S2 QC-LDPC decoding using the standard normal/short-frame parity address tables and layered normalized min-sum iterations (QPSK MODCOD 1–11).
-11. Android Media3 playback for a recovered TS file.
+11. Shortened BCH decoding over GF(2^16) normal frames and GF(2^14) short frames, including Berlekamp–Massey, Chien search, correction, and syndrome verification.
+12. BBFRAME handoff, BBHEADER validation, BB descrambling, and MPEG-TS reconstruction.
+13. Android Media3 playback for a recovered TS file.
 
 ## Input
 The current receiver UI accepts interleaved complex float32 I/Q samples in little-endian order: I0,Q0,I1,Q1,... . Sample rate must be at least twice the symbol rate.
 
 ## DVB-S2 integration status
-The PLHEADER detector reports timing candidates; a separate PLSC decoder now performs differential demapping, descrambling, Reed–Muller codeword search, and derives MODCOD, FECFRAME size, pilot count, and PLFRAME symbol length when the codeword passes its unique-decoding threshold. The PLFRAME extractor now removes the header and pilot blocks and descrambles the XFECFRAME symbol payload. It defaults to Gold code 0; MIS streams require the corresponding ISI/Gold-code selection. The BBFRAME processor accepts concatenated BCH-decoded BBFRAMEs and is a post-FEC stage; it is not fed by the current demapper/FEC path. The current path now connects PLFRAME extraction to a soft QPSK demapper and a table-driven QC-LDPC decoder for QPSK MODCOD 1–11. LDPC convergence is checked by the parity syndrome. BCH decoding, complete DVB-S2 deinterleaving for non-QPSK constellations, and the verified handoff from BCH output into BBFRAME processing remain outstanding. TS sync detection alone is not equivalent to DVB-S2 FEC decoding.
+The PLHEADER detector reports timing candidates; a separate PLSC decoder now performs differential demapping, descrambling, Reed–Muller codeword search, and derives MODCOD, FECFRAME size, pilot count, and PLFRAME symbol length when the codeword passes its unique-decoding threshold. The PLFRAME extractor now removes the header and pilot blocks and descrambles the XFECFRAME symbol payload. It defaults to Gold code 0; MIS streams require the corresponding ISI/Gold-code selection. The BBFRAME processor accepts concatenated BCH-decoded BBFRAMEs and is a post-FEC stage; it is not fed by the current demapper/FEC path. The current QPSK path connects PLFRAME extraction to soft demapping, table-driven QC-LDPC decoding for QPSK MODCOD 1–11, shortened BCH correction, and BBFRAME/TS reconstruction. LDPC parity-syndrome convergence and BCH post-correction syndromes are checked before BBFRAME processing. Non-QPSK constellations and MIS/ISI-specific Gold-code selection are not implemented. The implementation is still a research-stage receiver and needs validation against independent DVB-S2 conformance vectors and real recorded RF/IQ captures before claiming standards conformance.
 
 The implementation is a research receiver for recorded I/Q data. It does not synthesize received RF observations or create broadcast content in the absence of observations.
 
