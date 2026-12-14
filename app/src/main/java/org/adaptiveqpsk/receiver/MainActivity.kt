@@ -169,6 +169,9 @@ class MainActivity : Activity() {
             val iqBytes = result.toIqFloat32LeBytes()
             val outputFile = File(cacheDir, "adaptive-detected.iq")
             outputFile.writeBytes(iqBytes)
+            val indexedBytes = result.toIndexedDetectionBytes()
+            val indexedFile = File(cacheDir, "adaptive-detections.adq")
+            indexedFile.writeBytes(indexedBytes)
             val top = result.frames
                 .sortedByDescending { it.fieldScore }
                 .take(5)
@@ -187,12 +190,14 @@ class MainActivity : Activity() {
 پنج امتیاز برتر:
 ${top.ifBlank { "پنجره‌ای ثبت نشد." }}
 
-خروجی I/Q ضرایب آشکارسازی در فایل داخلی برنامه ذخیره شد:
-${outputFile.name}
-حجم: ${iqBytes.size} بایت
+خروجی فشردهٔ ضرایب I/Q تشخیص‌های موفق:
+${outputFile.name} — ${iqBytes.size} بایت
 
-نکتهٔ اتصال DVB-S2:
-این خروجی، ضریب مختلط هر تشخیص موفق است؛ چون فقط تشخیص‌های موفق را نگه می‌دارد، لزوماً نمونه‌های زمانی یکنواخت با نرخ سمبل DVB-S2 نیست. بنابراین برنامه آن را به‌اشتباه به‌عنوان موج QPSK پیوسته وارد رمزگشای DVB-S2 نمی‌کند. مرحلهٔ بعدی باید نگاشت زمان/نرخ نمونه و حفظ موقعیت پنجره‌ها را انجام دهد.
+خروجی زمان‌مند کامل با حفظ offset همهٔ پنجره‌ها:
+${indexedFile.name} — ${indexedBytes.size} بایت
+قالب ADQ1: offset نمونه، امتیاز محیط، امتیاز میدان، پرچم‌های تشخیص و ضریب مختلط.
+
+این فایل زمان‌مند، موقعیت واقعی هر پنجره را نگه می‌دارد؛ رکوردها رویدادهای آشکارسازی‌اند، نه نمونه‌های پیوستهٔ موج DVB-S2. گام بعدی، تخمین نرخ و بازیابی دنبالهٔ نمونه از روی مشاهدهٔ زمان‌مند است؛ بدون ساختن یا تکرار نمونهٔ مصنوعی.
             """.trimIndent()
         } catch (e: Exception) {
             status.text = "خطا در آشکارسازی تطبیقی: " + (e.message ?: "خطای نامشخص")
