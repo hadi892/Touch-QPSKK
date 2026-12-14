@@ -18,7 +18,7 @@ data class PipelineReport(
     val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val plPayloadSymbols: Int, val plFrameValid: Boolean,
     val pilotBlocksUsed: Int, val pilotCoherence: Double, val pilotResidualFrequencyOffsetPerSymbol: Double,
     val ldpcSuccess: Boolean, val ldpcIterations: Int, val ldpcUnsatisfiedChecks: Int, val ldpcInformationBits: Int,
-    val bchSuccess: Boolean, val bchCorrections: Int, val bbFramesAccepted: Int, val invalidTsHeaders: Int, val tsContinuityErrors: Int, val patFound: Boolean, val pmtFound: Boolean, val pmtPid: Int, val videoPids: String, val audioPids: String, val notes: List<String>,
+    val bchSuccess: Boolean, val bchCorrections: Int, val bbFramesAccepted: Int, val invalidTsHeaders: Int, val tsContinuityErrors: Int, val patFound: Boolean, val pmtFound: Boolean, val pmtPid: Int, val videoPids: String, val audioPids: String, val videoCodecs: String, val audioCodecs: String, val notes: List<String>,
     val transportStream: ByteArray
 )
 
@@ -103,7 +103,7 @@ object SignalPipeline {
                   else "No playback TS emitted: the LDPC → BCH → BBFRAME path did not produce a validated transport stream."
         return PipelineReport(x.size, corr.first, corr.second, timing.correctionSamples.roundToInt(),
             timing.estimatedSamplesPerSymbol, timing.tedRms, carrier.second, carrierAcquisition.first, carrier.first.size / 2, ts.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, plFrame.pilotBlocksUsed,
-            plFrame.pilotCoherence, plFrame.pilotResidualFrequencyOffsetPerSymbol, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, bb?.invalidTsHeaders ?: 0, bb?.continuityErrors ?: 0, bb?.patFound ?: false, bb?.pmtFound ?: false, bb?.pmtPid ?: -1, bb?.videoPids?.joinToString(",") ?: "", bb?.audioPids?.joinToString(",") ?: "", notes, ts)
+            plFrame.pilotCoherence, plFrame.pilotResidualFrequencyOffsetPerSymbol, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, bb?.invalidTsHeaders ?: 0, bb?.continuityErrors ?: 0, bb?.patFound ?: false, bb?.pmtFound ?: false, bb?.pmtPid ?: -1, bb?.videoPids?.joinToString(",") ?: "", bb?.audioPids?.joinToString(",") ?: "", bb?.videoCodecs?.joinToString("; ") ?: "", bb?.audioCodecs?.joinToString("; ") ?: "", notes, ts)
     }
 
     private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
