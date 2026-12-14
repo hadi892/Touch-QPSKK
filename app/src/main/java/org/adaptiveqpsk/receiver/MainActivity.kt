@@ -17,6 +17,7 @@ class MainActivity : Activity() {
     private var environmentTemplateUri: Uri? = null
     private var fieldTemplateUri: Uri? = null
     private var lastTs: File? = null
+    private var lastAdaptiveIqFile: File? = null
     private val openIq = 41
     private val openEnvironmentTemplate = 42
     private val openFieldTemplate = 43
@@ -70,6 +71,10 @@ class MainActivity : Activity() {
             text = "اجرای زنجیرهٔ DVB-S2 روی فایل I/Q انتخاب‌شده"
             setOnClickListener { runPipeline(sampleRate.text.toString(), symbolRate.text.toString()) }
         }
+        val runAdaptiveDvb = Button(this).apply {
+            text = "اجرای DVB-S2 روی خروجی دومرحله‌ای محیط ← میدان"
+            setOnClickListener { runPipeline(sampleRate.text.toString(), symbolRate.text.toString(), useAdaptiveOutput = true) }
+        }
         val play = Button(this).apply {
             text = "پخش تصویر و صدای MPEG-TS"
             setOnClickListener {
@@ -99,6 +104,7 @@ class MainActivity : Activity() {
         root.addView(sampleRate)
         root.addView(symbolRate)
         root.addView(run)
+        root.addView(runAdaptiveDvb)
         root.addView(play)
         root.addView(export)
         root.addView(status)
@@ -164,11 +170,15 @@ class MainActivity : Activity() {
             val result = AdaptiveEnvironmentFieldDetector.detect(
                 observation, environment, field,
                 environmentThreshold = 0.70,
-                fieldThreshold = 0.70
+                fieldThreshold = 0.70,
+                hop = 1
             )
-            val iqBytes = result.toIqFloat32LeBytes()
+            val alignedSamples = result.toTimeAlignedFloat32()
+            val iqBytes = ByteBuffer.allocate(alignedSamples.size * 4)
+                .order(ByteOrder.LITTLE_ENDIAN).apply { alignedSamples.forEach { putFloat(it) } }.array()
             val outputFile = File(cacheDir, "adaptive-detected.iq")
             outputFile.writeBytes(iqBytes)
+            lastAdaptiveIqFile = outputFile
             val indexedBytes = result.toIndexedDetectionBytes()
             val indexedFile = File(cacheDir, "adaptive-detections.adq")
             indexedFile.writeBytes(indexedBytes)
@@ -224,13 +234,18 @@ RMS خطای گذار فاز: ${qpskDiagnostics.transitionResidualRmsRad?.let { 
         }
     }
 
-    private fun runPipeline(srText: String, symText: String) {
+    private fun runPipeline(srText: String, symText: String, useAdaptiveOutput: Boolean = false) {
         val uri = selectedUri
-        if (uri == null) { toast("ابتدا فایل I/Q را انتخاب کن."); return }
+        if (!useAdaptiveOutput && uri == null) { toast("ابتدا فایل I/Q را انتخاب کن."); return }
         try {
             status.text = "در حال اجرای زنجیرهٔ Correlator و Matched Filter…"
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("فایل قابل خواندن نیست.")
+            val bytes = if (useAdaptiveOutput) {
+                (lastAdaptiveIqFile ?: error("ابتدا آشکارساز دومرحله‌ای را اجرا کن."))
+                    .takeIf { it.exists() }?.readBytes() ?: error("خروجی تطبیقی موجود نیست.")
+            } else {
+                contentResolver.openInputStream(uri!!)?.use { it.readBytes() }
+                    ?: error("فایل قابل خواندن نیست.")
+            }
             require(bytes.size >= 32768 && bytes.size % 8 == 0) {
                 "برای این زنجیره حداقل 4096 نمونهٔ مختلط I/Q لازم است."
             }
@@ -239,6 +254,7 @@ RMS خطای گذار فاز: ${qpskDiagnostics.transitionResidualRmsRad?.let { 
             val report = SignalPipeline.process(floats, srText.toDouble(), symText.toDouble())
             val lines = report.notes.joinToString("\n")
             status.text = """
+منبع ورودی: ${if (useAdaptiveOutput) "خروجی زمان‌هم‌تراز Matched Filter دومرحله‌ای" else "فایل I/Q انتخاب‌شده"}
 ورودی: ${report.inputSamples} نمونهٔ مختلط
 تأخیر برتر Correlator: ${report.detectedLag}
 امتیاز هم‌بستگی: ${"%.5f".format(Locale.US, report.correlationPeak)}
