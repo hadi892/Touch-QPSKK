@@ -16,6 +16,7 @@ data class PipelineReport(
     val carrierPhase: Double, val carrierFrequencyOffsetPerSymbol: Double, val symbols: Int,
     val outputBytes: Int, val tsPackets: Int, val plHeaderOffset: Int, val plHeaderScore: Double,
     val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val plPayloadSymbols: Int, val plFrameValid: Boolean,
+    val pilotBlocksUsed: Int, val pilotCoherence: Double, val pilotResidualFrequencyOffsetPerSymbol: Double,
     val ldpcSuccess: Boolean, val ldpcIterations: Int, val ldpcUnsatisfiedChecks: Int, val ldpcInformationBits: Int,
     val bchSuccess: Boolean, val bchCorrections: Int, val bbFramesAccepted: Int, val notes: List<String>,
     val transportStream: ByteArray
@@ -46,7 +47,7 @@ object SignalPipeline {
                   else DvbS2PlsResult(false, null, 64, 0.0)
         val plFrame = if (pls.decoded && pls.info != null)
             DvbS2PlFrame.extract(correctedSymbols, plHeader.symbolOffset, pls.info)
-            else DvbS2PlFrameResult(false, emptyArray(), 0, "PLFRAME extraction skipped: no decoded PLSC.")
+            else DvbS2PlFrameResult(false, emptyArray(), 0, 0, 0.0, 0.0, "PLFRAME extraction skipped: no decoded PLSC.")
         val soft = if (plFrame.valid && pls.info?.modulationBits == 2)
             DvbS2Qpsk.demap(plFrame.payload)
             else null
@@ -81,6 +82,10 @@ object SignalPipeline {
             "No PLHEADER candidate: PLSC decoding skipped."
         }
         notes += plFrame.message
+        if (plFrame.valid && pls.info?.pilots == true) notes += "Pilot carrier tracking: blocks=${plFrame.pilotBlocksUsed}, mean coherence=" +
+            "%.4f".format(Locale.US, plFrame.pilotCoherence) + ", residual CFO=" +
+            "%.8g".format(Locale.US, plFrame.pilotResidualFrequencyOffsetPerSymbol) + " rad/symbol; phase correction interpolated between pilot blocks."
+        else if (plFrame.valid) notes += "Pilot carrier tracking unavailable: this PLFRAME is pilot-less."
         if (soft != null) notes += "Soft QPSK demapper: ${soft.llr.size} LLRs; estimated noise variance=" +
             "%.5f".format(Locale.US, soft.noiseVariance) + "."
         if (soft != null) notes += "Payload decision-directed Costas loop: residual frequency=" +
@@ -97,7 +102,8 @@ object SignalPipeline {
         notes += if (ts.isNotEmpty()) "Validated BBFRAME path produced ${ts.size / 188} reconstructed MPEG-TS packet(s)."
                   else "No playback TS emitted: the LDPC → BCH → BBFRAME path did not produce a validated transport stream."
         return PipelineReport(x.size, corr.first, corr.second, timing.correctionSamples.roundToInt(),
-            timing.estimatedSamplesPerSymbol, timing.tedRms, carrier.second, carrierAcquisition.first, carrier.first.size / 2, ts.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, notes, ts)
+            timing.estimatedSamplesPerSymbol, timing.tedRms, carrier.second, carrierAcquisition.first, carrier.first.size / 2, ts.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, plFrame.pilotBlocksUsed,
+            plFrame.pilotCoherence, plFrame.pilotResidualFrequencyOffsetPerSymbol, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, notes, ts)
     }
 
     private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
