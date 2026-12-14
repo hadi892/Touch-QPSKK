@@ -211,7 +211,6 @@ ${indexedFile.name} — ${indexedBytes.size} بایت
 آزمون ساختار فاز QPSK:
 تعداد فازهای معتبر: ${qpskDiagnostics.usablePhases}
 همدوسی تقارن چهارتایی فاز: ${qpskDiagnostics.fourfoldPhaseCoherence?.let { "%.5f".format(Locale.US, it) } ?: "قابل محاسبه نیست"}
-چرخش فاز مشترک تخمینی: ${qpskDiagnostics.estimatedCommonPhaseOffsetRad?.let { "%.5f".format(Locale.US, it) } ?: "قابل محاسبه نیست"} رادیان
 تعداد گذارهای بررسی‌شده: ${qpskDiagnostics.transitionCount}
 نسبت گذارهای نزدیک به مضارب ۹۰ درجه: ${qpskDiagnostics.qpskTransitionFitRatio?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "دادهٔ کافی نیست"}
 RMS خطای گذار فاز: ${qpskDiagnostics.transitionResidualRmsRad?.let { "%.5f".format(Locale.US, it) } ?: "قابل محاسبه نیست"} رادیان
