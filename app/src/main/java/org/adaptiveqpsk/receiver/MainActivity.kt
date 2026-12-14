@@ -173,6 +173,7 @@ class MainActivity : Activity() {
             val indexedFile = File(cacheDir, "adaptive-detections.adq")
             indexedFile.writeBytes(indexedBytes)
             val diagnostics = result.analyzeTemporalContinuity()
+            val qpskDiagnostics = result.analyzeQpskStructure()
             val top = result.frames
                 .sortedByDescending { it.fieldScore }
                 .take(5)
@@ -207,6 +208,16 @@ ${indexedFile.name} — ${indexedBytes.size} بایت
 میانگین تغییر فاز بر هر نمونهٔ ورودی: ${diagnostics.meanPhaseStepPerSample?.let { "%.8g".format(Locale.US, it) } ?: "قابل محاسبه نیست"} رادیان
 انحراف معیار تغییر فاز: ${diagnostics.phaseStepStdDevPerSample?.let { "%.8g".format(Locale.US, it) } ?: "قابل محاسبه نیست"}
 
+آزمون ساختار فاز QPSK:
+تعداد فازهای معتبر: ${qpskDiagnostics.usablePhases}
+همدوسی تقارن چهارتایی فاز: ${qpskDiagnostics.fourfoldPhaseCoherence?.let { "%.5f".format(Locale.US, it) } ?: "قابل محاسبه نیست"}
+چرخش فاز مشترک تخمینی: ${qpskDiagnostics.estimatedCommonPhaseOffsetRad?.let { "%.5f".format(Locale.US, it) } ?: "قابل محاسبه نیست"} رادیان
+تعداد گذارهای بررسی‌شده: ${qpskDiagnostics.transitionCount}
+نسبت گذارهای نزدیک به مضارب ۹۰ درجه: ${qpskDiagnostics.qpskTransitionFitRatio?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "دادهٔ کافی نیست"}
+RMS خطای گذار فاز: ${qpskDiagnostics.transitionResidualRmsRad?.let { "%.5f".format(Locale.US, it) } ?: "قابل محاسبه نیست"} رادیان
+
+همدوسی چهارتایی بالا فقط با تقارن فازی چهارحالته سازگار است و به‌تنهایی QPSK یا DVB-S2 را اثبات نمی‌کند. برای تأیید، پیوستگی زمانی، نرخ نماد، بازیابی حامل و PLHEADER نیز باید معتبر باشند.
+            
 این تحلیل فقط از offsetها و ضرایب اندازه‌گیری‌شده استفاده می‌کند؛ نمونهٔ گمشده را درون‌یابی یا جعل نمی‌کند. فاصلهٔ رویدادها به‌تنهایی نرخ سمبل DVB-S2 نیست.
             """.trimIndent()
         } catch (e: Exception) {
