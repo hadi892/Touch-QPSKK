@@ -276,6 +276,7 @@ PIDهای ویدئو: ${report.videoPids.ifBlank { "—" }}
 PIDهای صدا: ${report.audioPids.ifBlank { "—" }}
 کُدک‌های ویدئو: ${report.videoCodecs.ifBlank { "نامشخص" }}
 کُدک‌های صدا: ${report.audioCodecs.ifBlank { "نامشخص" }}
+وضعیت PES: ${report.pesDiagnostics.ifBlank { "دادهٔ PES قابل‌تشخیص نیست" }}
 
 $lines
 
