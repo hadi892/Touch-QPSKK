@@ -29,8 +29,8 @@ object DvbS2PlSync {
         var bestOffset = -1
         var bestMetric = 0.0
         for (start in 0..symbols.size - 90) {
-            val sofCorr = correlatePairs(symbols, start, 0, sof, 1)
-            val plscCorr = correlatePairs(symbols, start, 26, plsc, 2)
+            val sofCorr = correlatePairs(symbols, start, 0, sof.reversedArray(), 1)
+            val plscCorr = correlatePairs(symbols, start, 26, plsc.reversedArray(), 2)
             val plus = magnitude(sofCorr.first + plscCorr.first, sofCorr.second + plscCorr.second)
             val minus = magnitude(sofCorr.first - plscCorr.first, sofCorr.second - plscCorr.second)
             val numerator = maxOf(plus, minus)
