@@ -273,8 +273,14 @@ $lines
 
 پخش فقط پس از تولید TS معتبر از مسیر LDPC، BCH و BBFRAME فعال می‌شود.
             """.trimIndent()
+            // Clear any prior result first: a failed decode must never leave an old
+            // transport stream available under the current run's Play button.
+            lastTs?.delete()
+            lastTs = null
             if (report.transportStream.isNotEmpty()) {
                 lastTs = File(cacheDir, "recovered-stream.ts").apply { writeBytes(report.transportStream) }
+            } else {
+                File(cacheDir, "recovered-stream.ts").delete()
             }
         } catch (e: Exception) {
             status.text = "خطا در پردازش: " + e.message
