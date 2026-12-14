@@ -36,6 +36,7 @@ data class DvbS2BasebandReport(
     val audioPids: List<Int>,
     val videoCodecs: List<String>,
     val audioCodecs: List<String>,
+    val pesStreams: List<PesPidReport>,
     val transportStream: ByteArray,
     val messages: List<String>
 )
@@ -125,6 +126,7 @@ object DvbS2Baseband {
         val ts = output.toByteArray()
         val continuityErrors = countContinuityErrors(ts)
         val psi = analyzeProgramTables(ts)
+        val pesStreams = MpegPesInspector.inspect(ts, (psi.videoPids + psi.audioPids).toSet())
         val messages = listOf(
             "BBFRAME post-FEC input: $frameCount frame(s), Kbch=$kbchBits bits.",
             "BBHEADER CRC-8 validation and UPL/DFL/SYNCD checks applied.",
@@ -132,11 +134,12 @@ object DvbS2Baseband {
             "Accepted=$accepted, rejected=$rejected, TS packets=${ts.size / TS_PACKET_BYTES}, malformed TS headers=$invalidTsHeaders.",
             "MPEG-TS continuity-counter anomalies by PID: $continuityErrors (diagnostic only; packets are retained).",
             "PAT=${psi.patFound}, PMT=${psi.pmtFound}, PMT PID=${psi.pmtPid}, video=${psi.videoCodecs}, audio=${psi.audioCodecs}.",
+            "PES: ${pesStreams.joinToString { "PID 0x" + it.pid.toString(16) + " starts=" + it.pesStarts + " PTS=" + it.ptsHeaders + " payloadBytes=" + it.elementaryPayloadBytes + " malformed=" + it.malformedHeaders }}.",
             "No packet-level CRC-8 is assumed; MPEG-TS packets are preserved without synthetic TEI marking.",
             "This stage requires BCH-decoded BBFRAME input; it does not perform PL synchronization, LDPC, or BCH decoding."
         )
         return DvbS2BasebandReport(frameCount, accepted, rejected,
-            ts.size / TS_PACKET_BYTES, invalidTsHeaders, continuityErrors, psi.patFound, psi.pmtFound, psi.pmtPid, psi.videoPids, psi.audioPids, psi.videoCodecs, psi.audioCodecs, ts, messages)
+            ts.size / TS_PACKET_BYTES, invalidTsHeaders, continuityErrors, psi.patFound, psi.pmtFound, psi.pmtPid, psi.videoPids, psi.audioPids, psi.videoCodecs, psi.audioCodecs, pesStreams, ts, messages)
     }
 
     fun parseHeader(frame: ByteArray): DvbS2BbHeader? {
