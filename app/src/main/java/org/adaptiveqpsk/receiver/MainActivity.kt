@@ -130,11 +130,14 @@ LDPC: ${if (report.ldpcSuccess) "همگرا شد" else "همگرایی نامو�
 تعداد تکرار LDPC: ${report.ldpcIterations}
 معادلات بررسی‌نشده: ${report.ldpcUnsatisfiedChecks}
 بیت‌های اطلاعات LDPC: ${report.ldpcInformationBits}
+BCH: ${if (report.bchSuccess) "موفق" else "ناموفق/اجرا نشد"}
+خطاهای اصلاح‌شدهٔ BCH: ${report.bchCorrections}
+BBFRAME پذیرفته‌شده: ${report.bbFramesAccepted}
 
 $lines
 
 وضعیت DVB-S2:
-آشکارسازی PLHEADER، رمزگشایی PLSC، استخراج payload، demapper نرم QPSK و LDPC اضافه شده‌اند؛ BCH و اتصال BBFRAME مرحلهٔ بعدی زنجیره‌اند.
+زنجیرهٔ PLHEADER، PLSC، استخراج payload، demapper نرم QPSK، LDPC، BCH و بازسازی BBFRAME به هم متصل شده است. پخش فقط پس از تولید TS از مسیر BBFRAME فعال می‌شود.
             """.trimIndent()
             if (report.transportStream.isNotEmpty()) {
                 lastTs = File(cacheDir, "recovered-stream.ts").apply { writeBytes(report.transportStream) }
