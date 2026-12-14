@@ -61,8 +61,17 @@ class MainActivity : Activity() {
                     status.text = "در حال ساخت سیگنال آزمایشی و اجرای زنجیره..."
                     val samplesPerSymbol = 4
                     val iq = SyntheticSignal.create()
+                    val complex = Array(iq.size / 2) { i -> ComplexSample(iq[2 * i], iq[2 * i + 1]) }
+                    val template = complex.copyOfRange(1000, 1100)
+                    val hit = AdaptiveSignatureSearch.search(
+                        complex.copyOfRange(0, 4000), listOf(template), maxDelay = 2000, delayStep = 4
+                    )
                     val report = SignalPipeline.process(iq, 4_000_000.0, 1_000_000.0)
-                    status.text = "آزمون نرم‌افزاری (نه دریافت ماهواره‌ای)\\n" +
+                    val searchLine = if (hit == null) "جست‌وجوی امضای تطبیقی: بدون قلهٔ معتبر"
+                        else "جست‌وجوی امضای تطبیقی: تأخیر=" + hit.delay +
+                            "، فاز=" + "%.3f".format(Locale.US, hit.phaseRadians) +
+                            " rad، امتیاز=" + "%.4f".format(Locale.US, hit.score)
+                    status.text = "آزمون نرم‌افزاری (نه دریافت ماهواره‌ای)\\n" + searchLine + "\\n" +
                         report.notes.joinToString("\\n") +
                         "\\n\\nنمادهای پردازش‌شده: " + report.symbols +
                         "\\nبسته‌های TS معتبرِ هم‌تراز: " + report.tsPackets +
