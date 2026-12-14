@@ -120,6 +120,7 @@ object SignalPipeline {
         }
         var omega = nominalSps
         var t = nominalSps
+        var timingCorrection = 0.0
         val out = ArrayList<ComplexSample>()
         val kp = 0.012 * nominalSps
         val ki = 0.00008
@@ -131,9 +132,11 @@ object SignalPipeline {
             val error = ((early.re - late.re) * onTime.re +
                 (early.im - late.im) * onTime.im).toDouble()
             omega = (omega + ki * error).coerceIn(nominalSps * 0.98, nominalSps * 1.02)
-            t += omega + kp * error.coerceIn(-2.0, 2.0)
+            val correction = kp * error.coerceIn(-2.0, 2.0)
+            timingCorrection += correction
+            t += omega + correction
         }
-        return 0.0 to out.toTypedArray()
+        return timingCorrection to out.toTypedArray()
     }
 
     private fun costasQpsk(x: Array<ComplexSample>): Pair<BooleanArray, Double> {
