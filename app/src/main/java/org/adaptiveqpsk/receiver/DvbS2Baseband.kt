@@ -34,6 +34,8 @@ data class DvbS2BasebandReport(
     val pmtPid: Int,
     val videoPids: List<Int>,
     val audioPids: List<Int>,
+    val videoCodecs: List<String>,
+    val audioCodecs: List<String>,
     val transportStream: ByteArray,
     val messages: List<String>
 )
@@ -129,12 +131,12 @@ object DvbS2Baseband {
             "BB descrambling and 188-byte TS packet reconstruction applied; malformed TS headers are excluded from playback output.",
             "Accepted=$accepted, rejected=$rejected, TS packets=${ts.size / TS_PACKET_BYTES}, malformed TS headers=$invalidTsHeaders.",
             "MPEG-TS continuity-counter anomalies by PID: $continuityErrors (diagnostic only; packets are retained).",
-            "PAT=${psi.patFound}, PMT=${psi.pmtFound}, PMT PID=${psi.pmtPid}, video PIDs=${psi.videoPids}, audio PIDs=${psi.audioPids}.",
+            "PAT=${psi.patFound}, PMT=${psi.pmtFound}, PMT PID=${psi.pmtPid}, video=${psi.videoCodecs}, audio=${psi.audioCodecs}.",
             "No packet-level CRC-8 is assumed; MPEG-TS packets are preserved without synthetic TEI marking.",
             "This stage requires BCH-decoded BBFRAME input; it does not perform PL synchronization, LDPC, or BCH decoding."
         )
         return DvbS2BasebandReport(frameCount, accepted, rejected,
-            ts.size / TS_PACKET_BYTES, invalidTsHeaders, continuityErrors, psi.patFound, psi.pmtFound, psi.pmtPid, psi.videoPids, psi.audioPids, ts, messages)
+            ts.size / TS_PACKET_BYTES, invalidTsHeaders, continuityErrors, psi.patFound, psi.pmtFound, psi.pmtPid, psi.videoPids, psi.audioPids, psi.videoCodecs, psi.audioCodecs, ts, messages)
     }
 
     fun parseHeader(frame: ByteArray): DvbS2BbHeader? {
@@ -214,7 +216,9 @@ object DvbS2Baseband {
         val pmtFound: Boolean,
         val pmtPid: Int,
         val videoPids: List<Int>,
-        val audioPids: List<Int>
+        val audioPids: List<Int>,
+        val videoCodecs: List<String>,
+        val audioCodecs: List<String>
     )
 
     /** Reassembles PSI sections across TS packets and validates MPEG-2 section CRC-32. */
@@ -223,6 +227,8 @@ object DvbS2Baseband {
         val patPrograms = LinkedHashMap<Int, Int>()
         val video = LinkedHashSet<Int>()
         val audio = LinkedHashSet<Int>()
+        val videoCodecs = LinkedHashSet<String>()
+        val audioCodecs = LinkedHashSet<String>()
         var pmtPid = -1
         var patFound = false
         var pmtFound = false
@@ -253,9 +259,20 @@ object DvbS2Baseband {
                     val elementaryPid = ((section[pos + 1].toInt() and 0x1f) shl 8) or (section[pos + 2].toInt() and 0xff)
                     val esInfoLength = ((section[pos + 3].toInt() and 0x0f) shl 8) or (section[pos + 4].toInt() and 0xff)
                     if (pos + 5 + esInfoLength > end) break
+                    val pidLabel = "PID 0x" + elementaryPid.toString(16).uppercase()
                     when (streamType) {
-                        0x01, 0x02, 0x10, 0x1b, 0x24, 0x42 -> video.add(elementaryPid)
-                        0x03, 0x04, 0x0f, 0x11, 0x81, 0x87 -> audio.add(elementaryPid)
+                        0x01 -> { video.add(elementaryPid); videoCodecs.add("$pidLabel MPEG-1 Video") }
+                        0x02 -> { video.add(elementaryPid); videoCodecs.add("$pidLabel MPEG-2 Video") }
+                        0x10 -> { video.add(elementaryPid); videoCodecs.add("$pidLabel MPEG-4 Visual") }
+                        0x1b -> { video.add(elementaryPid); videoCodecs.add("$pidLabel H.264/AVC") }
+                        0x24 -> { video.add(elementaryPid); videoCodecs.add("$pidLabel H.265/HEVC") }
+                        0x42 -> { video.add(elementaryPid); videoCodecs.add("$pidLabel AVS") }
+                        0x03 -> { audio.add(elementaryPid); audioCodecs.add("$pidLabel MPEG-1 Audio") }
+                        0x04 -> { audio.add(elementaryPid); audioCodecs.add("$pidLabel MPEG-2 Audio") }
+                        0x0f -> { audio.add(elementaryPid); audioCodecs.add("$pidLabel AAC") }
+                        0x11 -> { audio.add(elementaryPid); audioCodecs.add("$pidLabel AAC-LATM") }
+                        0x81 -> { audio.add(elementaryPid); audioCodecs.add("$pidLabel AC-3") }
+                        0x87 -> { audio.add(elementaryPid); audioCodecs.add("$pidLabel E-AC-3") }
                     }
                     pos += 5 + esInfoLength
                 }
@@ -324,7 +341,7 @@ object DvbS2Baseband {
             }
             offset += TS_PACKET_BYTES
         }
-        return PsiDiagnostics(patFound, pmtFound, pmtPid, video.toList(), audio.toList())
+        return PsiDiagnostics(patFound, pmtFound, pmtPid, video.toList(), audio.toList(), videoCodecs.toList(), audioCodecs.toList())
     }
 
     /** MPEG-2 PSI CRC-32: polynomial 0x04C11DB7, initial value 0xFFFFFFFF. */
