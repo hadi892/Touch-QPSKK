@@ -1,22 +1,25 @@
 # Adaptive QPSK / DVB-S2 Baseband Research
 
-Android application for analysis of externally acquired complex I/Q recordings. Touchscreen event collection, touch-pattern analysis, and synthetic signal generation are not part of this project.
+Android application for adaptive analysis of externally acquired complex I/Q recordings. Touchscreen event collection, touch-pattern analysis, and synthetic signal generation are excluded.
 
-## Implemented baseband stages
-1. Complex RMS normalization (AGC-style normalization).
-2. Adaptive normalized complex autocorrelation scan.
+## Implemented processing
+1. Complex RMS normalization.
+2. Adaptive normalized complex autocorrelation.
 3. Root-raised-cosine matched filtering (roll-off 0.35).
-4. Fractional Gardner symbol-timing recovery with linear interpolation and bounded timing loop.
-5. Decision-directed QPSK Costas carrier/phase tracking.
-6. QPSK hard-decision bit mapping.
-7. MPEG-TS 188-byte sync search, multi-packet confirmation, transport-error indicator rejection, and resynchronization.
-8. Android Media3 playback for an extracted transport stream.
+4. Fractional Gardner symbol-timing recovery.
+5. Differential, non-coherent DVB-S2 PLHEADER timing correlation using SOF and PLSC correlators (90-symbol header detection).
+6. Decision-directed QPSK Costas carrier/phase tracking and hard decisions.
+7. MPEG-TS 188-byte packet synchronization and resynchronization.
+8. A separate DVB-S2 post-FEC BBFRAME processor: BBHEADER CRC/field validation, BB descrambling, SYNCD handling, TS packet reconstruction, and packet CRC reporting.
+9. Android Media3 playback for a recovered TS file.
 
 ## Input
-The current app accepts a file of interleaved complex float32 samples in little-endian order: I0,Q0,I1,Q1,... . The sample rate must be at least twice the symbol rate.
+The current receiver UI accepts interleaved complex float32 I/Q samples in little-endian order: I0,Q0,I1,Q1,... . Sample rate must be at least twice the symbol rate.
 
-## DVB-S2 status
-This is a baseband research prototype, not yet a standards-complete DVB-S2 receiver. DVB-S2 PLHEADER/PLFRAME synchronization and decoding, PL scrambling, soft demapping, LDPC, BCH, BBFRAME/BBHEADER processing, BB descrambling, and service-table parsing are not implemented. Detecting 188-byte TS sync bytes is only packet alignment; it does not replace those FEC and framing stages. The application does not synthesize received RF data or infer broadcast content without observations.
+## DVB-S2 integration status
+The PLHEADER detector reports timing candidates; it does not yet decode PLS/MODCOD or determine PLFRAME payload length. The BBFRAME processor accepts concatenated BCH-decoded BBFRAMEs and is a post-FEC stage; it is not fed by the current QPSK hard-decision path. Standards-compliant PLFRAME payload extraction, soft QPSK demapping/deinterleaving, LDPC decoding, and BCH decoding are still required to connect these stages into a complete DVB-S2 receiver. TS sync detection alone is not equivalent to DVB-S2 FEC decoding.
+
+The implementation is a research receiver for recorded I/Q data. It does not synthesize received RF observations or create broadcast content in the absence of observations.
 
 ## Build
 GitHub Actions builds a debug APK on pushes to `touch-qpsk-project-fix` and on manual dispatch.
