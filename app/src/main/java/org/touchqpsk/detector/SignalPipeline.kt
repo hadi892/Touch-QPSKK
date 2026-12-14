@@ -1,6 +1,7 @@
 package org.touchqpsk.detector
 
 import kotlin.math.*
+import java.util.Locale
 
 data class ComplexSample(val re: Float, val im: Float)
 data class PipelineReport(
