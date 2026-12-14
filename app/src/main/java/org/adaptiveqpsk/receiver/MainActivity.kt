@@ -119,12 +119,16 @@ class MainActivity : Activity() {
 بسته‌های TS هم‌تراز: ${report.tsPackets}
 آغاز PLHEADER: ${report.plHeaderOffset}
 امتیاز هم‌بستگی PLHEADER: ${"%.4f".format(Locale.US, report.plHeaderScore)}
+فاصلهٔ رمزگشایی PLSC: ${report.plsDistance}
+MODCOD: ${report.plsInfo?.modcod ?: "نامشخص"}
+FECFRAME: ${report.plsInfo?.let { if (it.shortFrame) "کوتاه" else "عادی" } ?: "نامشخص"}
+Pilot blocks: ${report.plsInfo?.pilotBlocks ?: "نامشخص"}
+طول PLFRAME: ${report.plsInfo?.plFrameSymbols ?: "نامشخص"} نماد
 
 $lines
 
 وضعیت DVB-S2:
-آشکارساز هم‌بستگی ۹۰ نمادی PLHEADER و پردازش BBFRAME پس از FEC اضافه شده‌اند؛ رمزگشایی PLS/MODCOD، LDPC و BCH هنوز به زنجیرهٔ اصلی متصل نشده‌اند.
-            """.trimIndent()
+آشکارسازی PLHEADER و رمزگشایی PLSC با کد Reed–Muller اضافه شده است؛ استخراج payload و LDPC/BCH مرحلهٔ بعدی زنجیره است.
             if (report.transportStream.isNotEmpty()) {
                 lastTs = File(cacheDir, "recovered-stream.ts").apply { writeBytes(report.transportStream) }
             }
