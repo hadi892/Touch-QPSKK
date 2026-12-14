@@ -42,6 +42,35 @@ fun AdaptiveDetectionResult.toIqFloat32LeBytes(): ByteArray {
 }
 
 /**
+ * Time-indexed detection record stream (ADQ1).
+ * Each record retains the original observation sample offset, both normalized
+ * scores, detection flags, and the complex coefficient. This is an event log,
+ * not a uniformly sampled DVB-S2 waveform.
+ */
+fun AdaptiveDetectionResult.toIndexedDetectionBytes(): ByteArray {
+    val headerBytes = 16
+    val recordBytes = 24
+    val buffer = java.nio.ByteBuffer.allocate(headerBytes + frames.size * recordBytes)
+        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    buffer.put(byteArrayOf(0x41, 0x44, 0x51, 0x31)) // "ADQ1"
+    buffer.putInt(1) // format version
+    buffer.putInt(frames.size)
+    buffer.putInt(recordBytes)
+    frames.forEach { frame ->
+        buffer.putInt(frame.sampleOffset)
+        buffer.putFloat(frame.environmentScore.toFloat())
+        buffer.putFloat(frame.fieldScore.toFloat())
+        var flags = 0
+        if (frame.environmentPresent) flags = flags or 1
+        if (frame.fieldPresent) flags = flags or 2
+        buffer.putInt(flags)
+        buffer.putFloat(frame.iq.i.toFloat())
+        buffer.putFloat(frame.iq.q.toFloat())
+    }
+    return buffer.array()
+}
+
+/**
  * Two-stage adaptive matched-filter detector.
  *
  * The observation must be a measured complex response. environmentTemplate and
