@@ -27,7 +27,7 @@ data class DvbS2BasebandReport(
     val framesAccepted: Int,
     val framesRejected: Int,
     val tsPackets: Int,
-    val crcErrors: Int,
+    val invalidTsHeaders: Int,
     val transportStream: ByteArray,
     val messages: List<String>
 )
@@ -54,7 +54,7 @@ object DvbS2Baseband {
         val partial = ByteArrayOutputStream(TS_PACKET_BYTES)
         var accepted = 0
         var rejected = 0
-        var crcErrors = 0
+        var invalidTsHeaders = 0
         var synchronized = false
 
         val frameCount = decodedBits.size / frameBytes
@@ -99,12 +99,11 @@ object DvbS2Baseband {
                 cursor += take
                 if (partial.size() == TS_PACKET_BYTES) {
                     val packet = partial.toByteArray()
-                    val crcOk = crc8Remainder(packet) == 0
+                    // MPEG-TS has no universal CRC-8 over each 188-byte packet.
+                    // CRC-8 belongs to the DVB-S2 BBHEADER; preserve TS payload
+                    // and never set TEI based on a non-existent packet checksum.
                     packet[0] = 0x47
-                    if (!crcOk) {
-                        packet[1] = (packet[1].toInt() or 0x80).toByte()
-                        crcErrors++
-                    }
+                    if (!isValidTsHeader(packet)) invalidTsHeaders++
                     output.write(packet)
                     partial.reset()
                 }
@@ -116,11 +115,12 @@ object DvbS2Baseband {
             "BBFRAME post-FEC input: $frameCount frame(s), Kbch=$kbchBits bits.",
             "BBHEADER CRC-8 validation and UPL/DFL/SYNCD checks applied.",
             "BB descrambling and 188-byte TS packet reconstruction applied.",
-            "Accepted=$accepted, rejected=$rejected, TS packets=${ts.size / TS_PACKET_BYTES}, packet CRC errors=$crcErrors.",
+            "Accepted=$accepted, rejected=$rejected, TS packets=${ts.size / TS_PACKET_BYTES}, malformed TS headers=$invalidTsHeaders.",
+            "No packet-level CRC-8 is assumed; MPEG-TS packets are preserved without synthetic TEI marking."
             "This stage requires BCH-decoded BBFRAME input; it does not perform PL synchronization, LDPC, or BCH decoding."
         )
         return DvbS2BasebandReport(frameCount, accepted, rejected,
-            ts.size / TS_PACKET_BYTES, crcErrors, ts, messages)
+            ts.size / TS_PACKET_BYTES, invalidTsHeaders, ts, messages)
     }
 
     fun parseHeader(frame: ByteArray): DvbS2BbHeader? {
@@ -136,7 +136,8 @@ object DvbS2Baseband {
         val maxDfl = frame.size * 8 - 80
 
         if (dfl > maxDfl || dfl % 8 != 0 || syncd > dfl || syncd % 8 != 0) return null
-        if (upl != TS_UPL_BITS) return null
+        if (upl != TS_UPL_BITS || sync != 0x47) return null
+        if (((b0 ushr 6) and 0x3) != 0) return null // TS-GS must identify Transport Stream mode
 
         return DvbS2BbHeader(
             tsGs = (b0 ushr 6) and 0x3,
@@ -151,6 +152,20 @@ object DvbS2Baseband {
             syncByte = sync,
             syncdBits = syncd
         )
+    }
+
+    /** Basic MPEG-TS header checks; no invented packet CRC is applied. */
+    private fun isValidTsHeader(packet: ByteArray): Boolean {
+        if (packet.size != TS_PACKET_BYTES || (packet[0].toInt() and 0xff) != 0x47) return false
+        val adaptationControl = (packet[3].toInt() ushr 4) and 0x3
+        if (adaptationControl == 0) return false
+        if (adaptationControl == 2 || adaptationControl == 3) {
+            val adaptationLength = packet[4].toInt() and 0xff
+            if (adaptationLength > 183) return false
+            if (adaptationControl == 2 && adaptationLength != 183) return false
+            if (adaptationControl == 3 && adaptationLength > 182) return false
+        }
+        return true
     }
 
     /** DVB-S2 BB randomizer: x^15 + x^14 + 1, initial state 0x4A80. */
