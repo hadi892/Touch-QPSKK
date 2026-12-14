@@ -70,6 +70,53 @@ fun AdaptiveDetectionResult.toIndexedDetectionBytes(): ByteArray {
     return buffer.array()
 }
 
+data class AdaptiveStreamDiagnostics(
+    val detectedCount: Int,
+    val meanOffsetGap: Double?,
+    val offsetGapStdDev: Double?,
+    val meanMagnitude: Double?,
+    val meanPhaseStepPerSample: Double?,
+    val phaseStepStdDevPerSample: Double?,
+    val phaseUsablePairs: Int
+)
+
+/**
+ * Characterizes the time-indexed complex detections without interpolating or
+ * inventing missing samples. Phase slope is reported per input sample.
+ */
+fun AdaptiveDetectionResult.analyzeTemporalContinuity(): AdaptiveStreamDiagnostics {
+    val detected = frames.filter { it.environmentPresent && it.fieldPresent }
+    val gaps = detected.zipWithNext { a, b -> (b.sampleOffset - a.sampleOffset).toDouble() }
+            .filter { it > 0.0 }
+    val meanGap = gaps.takeIf { it.isNotEmpty() }?.average()
+    val gapStd = meanGap?.let { mean ->
+        sqrt(gaps.map { (it - mean) * (it - mean) }.average())
+    }
+    val magnitudes = detected.map { hypot(it.iq.i, it.iq.q) }
+    val meanMagnitude = magnitudes.takeIf { it.isNotEmpty() }?.average()
+
+    val phaseRates = ArrayList<Double>()
+    for ((a, b) in detected.zipWithNext()) {
+        val deltaSamples = b.sampleOffset - a.sampleOffset
+        val ma = hypot(a.iq.i, a.iq.q)
+        val mb = hypot(b.iq.i, b.iq.q)
+        if (deltaSamples <= 0 || ma < 1e-12 || mb < 1e-12) continue
+        val phaseA = kotlin.math.atan2(a.iq.q, a.iq.i)
+        val phaseB = kotlin.math.atan2(b.iq.q, b.iq.i)
+        var delta = phaseB - phaseA
+        while (delta > Math.PI) delta -= 2.0 * Math.PI
+        while (delta < -Math.PI) delta += 2.0 * Math.PI
+        phaseRates += delta / deltaSamples
+    }
+    val meanRate = phaseRates.takeIf { it.isNotEmpty() }?.average()
+    val rateStd = meanRate?.let { mean ->
+        sqrt(phaseRates.map { (it - mean) * (it - mean) }.average())
+    }
+    return AdaptiveStreamDiagnostics(
+        detected.size, meanGap, gapStd, meanMagnitude, meanRate, rateStd, phaseRates.size
+    )
+}
+
 /**
  * Two-stage adaptive matched-filter detector.
  *
