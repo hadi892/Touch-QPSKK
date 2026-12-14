@@ -270,6 +270,10 @@ BCH: ${if (report.bchSuccess) "موفق" else "ناموفق/اجرا نشد"}
 BBFRAME پذیرفته‌شده: ${report.bbFramesAccepted}
 سرآیندهای نامعتبر TS حذف‌شده: ${report.invalidTsHeaders}
 ناهنجاری‌های Continuity Counter در PIDها: ${report.tsContinuityErrors}
+PAT معتبر: ${report.patFound}
+PMT معتبر: ${report.pmtFound} (PID=${report.pmtPid})
+PIDهای ویدئو: ${report.videoPids.ifBlank { "—" }}
+PIDهای صدا: ${report.audioPids.ifBlank { "—" }}
 
 $lines
 
