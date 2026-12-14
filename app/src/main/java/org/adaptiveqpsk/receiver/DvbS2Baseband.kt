@@ -29,6 +29,11 @@ data class DvbS2BasebandReport(
     val tsPackets: Int,
     val invalidTsHeaders: Int,
     val continuityErrors: Int,
+    val patFound: Boolean,
+    val pmtFound: Boolean,
+    val pmtPid: Int,
+    val videoPids: List<Int>,
+    val audioPids: List<Int>,
     val transportStream: ByteArray,
     val messages: List<String>
 )
@@ -117,17 +122,19 @@ object DvbS2Baseband {
 
         val ts = output.toByteArray()
         val continuityErrors = countContinuityErrors(ts)
+        val psi = analyzeProgramTables(ts)
         val messages = listOf(
             "BBFRAME post-FEC input: $frameCount frame(s), Kbch=$kbchBits bits.",
             "BBHEADER CRC-8 validation and UPL/DFL/SYNCD checks applied.",
             "BB descrambling and 188-byte TS packet reconstruction applied; malformed TS headers are excluded from playback output.",
             "Accepted=$accepted, rejected=$rejected, TS packets=${ts.size / TS_PACKET_BYTES}, malformed TS headers=$invalidTsHeaders.",
             "MPEG-TS continuity-counter anomalies by PID: $continuityErrors (diagnostic only; packets are retained).",
+            "PAT=${psi.patFound}, PMT=${psi.pmtFound}, PMT PID=${psi.pmtPid}, video PIDs=${psi.videoPids}, audio PIDs=${psi.audioPids}.",
             "No packet-level CRC-8 is assumed; MPEG-TS packets are preserved without synthetic TEI marking.",
             "This stage requires BCH-decoded BBFRAME input; it does not perform PL synchronization, LDPC, or BCH decoding."
         )
         return DvbS2BasebandReport(frameCount, accepted, rejected,
-            ts.size / TS_PACKET_BYTES, invalidTsHeaders, continuityErrors, ts, messages)
+            ts.size / TS_PACKET_BYTES, invalidTsHeaders, continuityErrors, psi.patFound, psi.pmtFound, psi.pmtPid, psi.videoPids, psi.audioPids, ts, messages)
     }
 
     fun parseHeader(frame: ByteArray): DvbS2BbHeader? {
@@ -200,6 +207,136 @@ object DvbS2Baseband {
             else if (previous == null) lastCounter[pid] = counter
         }
         return errors
+    }
+
+    private data class PsiDiagnostics(
+        val patFound: Boolean,
+        val pmtFound: Boolean,
+        val pmtPid: Int,
+        val videoPids: List<Int>,
+        val audioPids: List<Int>
+    )
+
+    /** Reassembles PSI sections across TS packets and validates MPEG-2 section CRC-32. */
+    private fun analyzeProgramTables(stream: ByteArray): PsiDiagnostics {
+        val buffers = HashMap<Int, MutableList<Int>>()
+        val patPrograms = LinkedHashMap<Int, Int>()
+        val video = LinkedHashSet<Int>()
+        val audio = LinkedHashSet<Int>()
+        var pmtPid = -1
+        var patFound = false
+        var pmtFound = false
+
+        fun consumeSection(pid: Int, section: ByteArray) {
+            if (section.size < 8 || mpegPsiCrc32(section) != 0) return
+            val tableId = section[0].toInt() and 0xff
+            if (tableId == 0x00 && pid == 0x0000) {
+                if (section.size < 12) return
+                var pos = 8
+                val end = section.size - 4
+                while (pos + 4 <= end) {
+                    val program = ((section[pos].toInt() and 0xff) shl 8) or (section[pos + 1].toInt() and 0xff)
+                    val targetPid = ((section[pos + 2].toInt() and 0x1f) shl 8) or (section[pos + 3].toInt() and 0xff)
+                    if (program != 0) patPrograms[program] = targetPid
+                    pos += 4
+                }
+                if (patPrograms.isNotEmpty()) {
+                    patFound = true
+                    pmtPid = patPrograms.values.first()
+                }
+            } else if (tableId == 0x02 && pid == pmtPid && section.size >= 16) {
+                val programInfoLength = ((section[10].toInt() and 0x0f) shl 8) or (section[11].toInt() and 0xff)
+                var pos = 12 + programInfoLength
+                val end = section.size - 4
+                while (pos + 5 <= end) {
+                    val streamType = section[pos].toInt() and 0xff
+                    val elementaryPid = ((section[pos + 1].toInt() and 0x1f) shl 8) or (section[pos + 2].toInt() and 0xff)
+                    val esInfoLength = ((section[pos + 3].toInt() and 0x0f) shl 8) or (section[pos + 4].toInt() and 0xff)
+                    if (pos + 5 + esInfoLength > end) break
+                    when (streamType) {
+                        0x01, 0x02, 0x10, 0x1b, 0x24, 0x42 -> video.add(elementaryPid)
+                        0x03, 0x04, 0x0f, 0x11, 0x81, 0x87 -> audio.add(elementaryPid)
+                    }
+                    pos += 5 + esInfoLength
+                }
+                pmtFound = true
+            }
+        }
+
+        fun appendBytes(pid: Int, bytes: List<Int>) {
+            val buffer = buffers.getOrPut(pid) { ArrayList() }
+            buffer.addAll(bytes)
+            while (buffer.size >= 3) {
+                if (buffer[0] == 0xff) {
+                    buffer.clear()
+                    break
+                }
+                val sectionLength = ((buffer[1] and 0x0f) shl 8) or buffer[2]
+                val totalLength = 3 + sectionLength
+                if (sectionLength < 4 || totalLength > 4096) {
+                    buffer.clear()
+                    break
+                }
+                if (buffer.size < totalLength) break
+                val section = ByteArray(totalLength) { buffer[it].toByte() }
+                consumeSection(pid, section)
+                repeat(totalLength) { buffer.removeAt(0) }
+            }
+        }
+
+        var offset = 0
+        while (offset + TS_PACKET_BYTES <= stream.size) {
+            if ((stream[offset].toInt() and 0xff) != 0x47) {
+                offset += TS_PACKET_BYTES
+                continue
+            }
+            val b1 = stream[offset + 1].toInt() and 0xff
+            val b2 = stream[offset + 2].toInt() and 0xff
+            val pid = ((b1 and 0x1f) shl 8) or b2
+            val control = (stream[offset + 3].toInt() ushr 4) and 0x3
+            if (control == 0 || control == 2) {
+                offset += TS_PACKET_BYTES
+                continue
+            }
+            var payload = offset + 4
+            if (control == 3) payload += (stream[offset + 4].toInt() and 0xff) + 1
+            if (payload >= offset + TS_PACKET_BYTES) {
+                offset += TS_PACKET_BYTES
+                continue
+            }
+            val pusi = (b1 and 0x40) != 0
+            if (pusi) {
+                val pointer = stream[payload].toInt() and 0xff
+                val sectionStart = payload + 1 + pointer
+                if (sectionStart > offset + TS_PACKET_BYTES) {
+                    buffers.remove(pid)
+                    offset += TS_PACKET_BYTES
+                    continue
+                }
+                if (pointer > 0) {
+                    appendBytes(pid, (payload + 1 until sectionStart).map { stream[it].toInt() and 0xff })
+                }
+                // A new section boundary discards any incomplete prior section.
+                buffers.remove(pid)
+                appendBytes(pid, (sectionStart until offset + TS_PACKET_BYTES).map { stream[it].toInt() and 0xff })
+            } else {
+                appendBytes(pid, (payload until offset + TS_PACKET_BYTES).map { stream[it].toInt() and 0xff })
+            }
+            offset += TS_PACKET_BYTES
+        }
+        return PsiDiagnostics(patFound, pmtFound, pmtPid, video.toList(), audio.toList())
+    }
+
+    /** MPEG-2 PSI CRC-32: polynomial 0x04C11DB7, initial value 0xFFFFFFFF. */
+    private fun mpegPsiCrc32(bytes: ByteArray): Int {
+        var crc = -1
+        for (byte in bytes) {
+            crc = crc xor ((byte.toInt() and 0xff) shl 24)
+            repeat(8) {
+                crc = if (crc < 0) (crc shl 1) xor 0x04C11DB7 else crc shl 1
+            }
+        }
+        return crc
     }
 
     /** Basic MPEG-TS header checks; no invented packet CRC is applied. */
