@@ -9,6 +9,7 @@ import android.widget.*
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
