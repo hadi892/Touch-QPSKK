@@ -61,7 +61,8 @@ object DvbS2Baseband {
         for (frameIndex in 0 until frameCount) {
             val raw = decodedBits.copyOfRange(frameIndex * frameBytes, (frameIndex + 1) * frameBytes)
             val frame = ByteArray(frameBytes) { i -> (raw[i].toInt() xor descrambler[i].toInt()).toByte() }
-            val header = parseHeader(frame) ?: run {
+            val header = parseHeader(frame)
+            if (header == null) {
                 rejected++
                 synchronized = false
                 partial.reset()
