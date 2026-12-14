@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="Touch-QPSK Detector" android:supportsRtl="true">
-        <activity android:name=".ObserverActivity" android:exported="false" />
+    <application android:allowBackup="false"
+        android:label="Adaptive QPSK Receiver"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
