@@ -1,7 +1,7 @@
-name: Build Touch-QPSK Android APK
+name: Build Adaptive QPSK Android APK
 on:
   push:
-    branches: [ "touch-qpsk-v2", "touch-qpsk-project-fix" ]
+    branches: [ "touch-qpsk-project-fix" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,6 +32,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Touch-QPSK-pattern-discovery-debug
+          name: Adaptive-QPSK-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
