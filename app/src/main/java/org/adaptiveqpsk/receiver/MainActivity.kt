@@ -178,7 +178,7 @@ class MainActivity : Activity() {
                 .sortedByDescending { it.fieldScore }
                 .take(5)
                 .mapIndexed { index, frame ->
-                    "${index + 1}) offset=${frame.sampleOffset}, Env=${"%.4f".format(Locale.US, frame.environmentScore)}, Field=${"%.4f".format(Locale.US, frame.fieldScore)}, I/Q=(${"%.6g".format(Locale.US, frame.iq.i)}, ${"%.6g".format(Locale.US, frame.iq.q)})"
+                    "${index + 1}) offset=${frame.sampleOffset}, Env=${"%.4f".format(Locale.US, frame.environmentScore)}, Env-I/Q=(${"%.5g".format(Locale.US, frame.environmentIq.i)}, ${"%.5g".format(Locale.US, frame.environmentIq.q)}), Field=${"%.4f".format(Locale.US, frame.fieldScore)}, fieldOffset=${frame.fieldOffsetInWindow}, Field-I/Q=(${"%.5g".format(Locale.US, frame.iq.i)}, ${"%.5g".format(Locale.US, frame.iq.q)})"
                 }.joinToString("\n")
             status.text = """
 آشکارسازی تطبیقی کامل شد.
@@ -197,7 +197,7 @@ ${outputFile.name} — ${iqBytes.size} بایت
 
 خروجی زمان‌مند کامل:
 ${indexedFile.name} — ${indexedBytes.size} بایت
-قالب ADQ1: offset نمونه، امتیازها، پرچم‌ها و ضریب مختلط.
+قالب ADQ2: offset نمونه، امتیازها، پرچم‌ها، ضریب مختلط محیط، ضریب مختلط میدان و محل قلهٔ میدان.
 
 تحلیل پیوستگی زمانی:
 تعداد تشخیص‌های معتبر: ${diagnostics.detectedCount}
