@@ -172,6 +172,7 @@ class MainActivity : Activity() {
             val indexedBytes = result.toIndexedDetectionBytes()
             val indexedFile = File(cacheDir, "adaptive-detections.adq")
             indexedFile.writeBytes(indexedBytes)
+            val diagnostics = result.analyzeTemporalContinuity()
             val top = result.frames
                 .sortedByDescending { it.fieldScore }
                 .take(5)
@@ -193,11 +194,20 @@ ${top.ifBlank { "پنجره‌ای ثبت نشد." }}
 خروجی فشردهٔ ضرایب I/Q تشخیص‌های موفق:
 ${outputFile.name} — ${iqBytes.size} بایت
 
-خروجی زمان‌مند کامل با حفظ offset همهٔ پنجره‌ها:
+خروجی زمان‌مند کامل:
 ${indexedFile.name} — ${indexedBytes.size} بایت
-قالب ADQ1: offset نمونه، امتیاز محیط، امتیاز میدان، پرچم‌های تشخیص و ضریب مختلط.
+قالب ADQ1: offset نمونه، امتیازها، پرچم‌ها و ضریب مختلط.
 
-این فایل زمان‌مند، موقعیت واقعی هر پنجره را نگه می‌دارد؛ رکوردها رویدادهای آشکارسازی‌اند، نه نمونه‌های پیوستهٔ موج DVB-S2. گام بعدی، تخمین نرخ و بازیابی دنبالهٔ نمونه از روی مشاهدهٔ زمان‌مند است؛ بدون ساختن یا تکرار نمونهٔ مصنوعی.
+تحلیل پیوستگی زمانی:
+تعداد تشخیص‌های معتبر: ${diagnostics.detectedCount}
+فاصلهٔ متوسط بین تشخیص‌ها: ${diagnostics.meanOffsetGap?.let { "%.3f".format(Locale.US, it) } ?: "دادهٔ کافی نیست"} نمونه
+انحراف معیار فاصله: ${diagnostics.offsetGapStdDev?.let { "%.3f".format(Locale.US, it) } ?: "دادهٔ کافی نیست"}
+میانگین اندازهٔ ضریب مختلط: ${diagnostics.meanMagnitude?.let { "%.6g".format(Locale.US, it) } ?: "داده‌ای نیست"}
+تعداد جفت‌های قابل تحلیل فاز: ${diagnostics.phaseUsablePairs}
+میانگین تغییر فاز بر هر نمونهٔ ورودی: ${diagnostics.meanPhaseStepPerSample?.let { "%.8g".format(Locale.US, it) } ?: "قابل محاسبه نیست"} رادیان
+انحراف معیار تغییر فاز: ${diagnostics.phaseStepStdDevPerSample?.let { "%.8g".format(Locale.US, it) } ?: "قابل محاسبه نیست"}
+
+این تحلیل فقط از offsetها و ضرایب اندازه‌گیری‌شده استفاده می‌کند؛ نمونهٔ گمشده را درون‌یابی یا جعل نمی‌کند. فاصلهٔ رویدادها به‌تنهایی نرخ سمبل DVB-S2 نیست.
             """.trimIndent()
         } catch (e: Exception) {
             status.text = "خطا در آشکارسازی تطبیقی: " + (e.message ?: "خطای نامشخص")
