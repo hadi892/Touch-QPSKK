@@ -54,6 +54,25 @@ class MainActivity : Activity() {
             setText("1000000")
             inputType = 8192
         }
+        val synthetic = Button(this).apply {
+            text = "آزمون خودکار با سیگنال QPSK مصنوعی"
+            setOnClickListener {
+                try {
+                    status.text = "در حال ساخت سیگنال آزمایشی و اجرای زنجیره..."
+                    val samplesPerSymbol = 4
+                    val iq = SyntheticSignal.create()
+                    val report = SignalPipeline.process(iq, 4_000_000.0, 1_000_000.0)
+                    status.text = "آزمون نرم‌افزاری (نه دریافت ماهواره‌ای)\\n" +
+                        report.notes.joinToString("\\n") +
+                        "\\n\\nنمادهای پردازش‌شده: " + report.symbols +
+                        "\\nبسته‌های TS معتبرِ هم‌تراز: " + report.tsPackets +
+                        "\\nاین آزمون صحت الگوریتم DSP را بررسی می‌کند؛ محتوای تلویزیونی زنده تولید نمی‌کند."
+                    lastTs = null
+                } catch (e: Exception) {
+                    status.text = "خطا در آزمون مصنوعی: " + e.message
+                }
+            }
+        }
         val run = Button(this).apply {
             text = "اجرای زنجیرهٔ دریافت"
             setOnClickListener { runPipeline(sampleRate.text.toString(), symbolRate.text.toString()) }
