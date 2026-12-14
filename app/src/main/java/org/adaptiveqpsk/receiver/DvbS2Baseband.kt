@@ -103,8 +103,12 @@ object DvbS2Baseband {
                     // CRC-8 belongs to the DVB-S2 BBHEADER; preserve TS payload
                     // and never set TEI based on a non-existent packet checksum.
                     packet[0] = 0x47
-                    if (!isValidTsHeader(packet)) invalidTsHeaders++
-                    output.write(packet)
+                    if (isValidTsHeader(packet)) {
+                        output.write(packet)
+                    } else {
+                        // Never expose malformed 188-byte candidates to the player.
+                        invalidTsHeaders++
+                    }
                     partial.reset()
                 }
             }
@@ -114,7 +118,7 @@ object DvbS2Baseband {
         val messages = listOf(
             "BBFRAME post-FEC input: $frameCount frame(s), Kbch=$kbchBits bits.",
             "BBHEADER CRC-8 validation and UPL/DFL/SYNCD checks applied.",
-            "BB descrambling and 188-byte TS packet reconstruction applied.",
+            "BB descrambling and 188-byte TS packet reconstruction applied; malformed TS headers are excluded from playback output.",
             "Accepted=$accepted, rejected=$rejected, TS packets=${ts.size / TS_PACKET_BYTES}, malformed TS headers=$invalidTsHeaders.",
             "No packet-level CRC-8 is assumed; MPEG-TS packets are preserved without synthetic TEI marking.",
             "This stage requires BCH-decoded BBFRAME input; it does not perform PL synchronization, LDPC, or BCH decoding."
