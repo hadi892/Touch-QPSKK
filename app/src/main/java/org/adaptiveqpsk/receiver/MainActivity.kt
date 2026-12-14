@@ -129,6 +129,7 @@ $lines
 
 وضعیت DVB-S2:
 آشکارسازی PLHEADER و رمزگشایی PLSC با کد Reed–Muller اضافه شده است؛ استخراج payload و LDPC/BCH مرحلهٔ بعدی زنجیره است.
+            """.trimIndent()
             if (report.transportStream.isNotEmpty()) {
                 lastTs = File(cacheDir, "recovered-stream.ts").apply { writeBytes(report.transportStream) }
             }
