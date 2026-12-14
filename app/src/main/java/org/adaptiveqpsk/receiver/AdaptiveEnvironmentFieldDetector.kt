@@ -22,6 +22,25 @@ data class AdaptiveDetectionResult(
     val iq: List<ComplexIqPoint>
 )
 
+/** Convert detected complex coefficients to the app's interleaved float32 I,Q format. */
+fun AdaptiveDetectionResult.toInterleavedFloat32(): FloatArray {
+    val output = FloatArray(iq.size * 2)
+    iq.forEachIndexed { index, point ->
+        output[index * 2] = point.i.toFloat()
+        output[index * 2 + 1] = point.q.toFloat()
+    }
+    return output
+}
+
+/** Little-endian byte representation accepted by the receiver's existing I/Q file reader. */
+fun AdaptiveDetectionResult.toIqFloat32LeBytes(): ByteArray {
+    val samples = toInterleavedFloat32()
+    val buffer = java.nio.ByteBuffer.allocate(samples.size * 4)
+        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    samples.forEach { buffer.putFloat(it) }
+    return buffer.array()
+}
+
 /**
  * Two-stage adaptive matched-filter detector.
  *
