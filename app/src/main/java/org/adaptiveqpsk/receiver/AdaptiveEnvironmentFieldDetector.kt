@@ -120,7 +120,6 @@ fun AdaptiveDetectionResult.analyzeTemporalContinuity(): AdaptiveStreamDiagnosti
 data class QpskStructureDiagnostics(
     val usablePhases: Int,
     val fourfoldPhaseCoherence: Double?,
-    val estimatedCommonPhaseOffsetRad: Double?,
     val transitionCount: Int,
     val qpskTransitionFitRatio: Double?,
     val transitionResidualRmsRad: Double?
@@ -128,7 +127,7 @@ data class QpskStructureDiagnostics(
 
 /**
  * Tests fourfold phase symmetry and whether phase transitions are near multiples
- * of pi/2 after estimating one common phase drift. This is a diagnostic only;
+ * of pi/2 without carrier-frequency compensation. This is a diagnostic only;
  * sparse detection coefficients are not decoded as a DVB-S2 symbol stream.
  */
 fun AdaptiveDetectionResult.analyzeQpskStructure(
@@ -139,7 +138,7 @@ fun AdaptiveDetectionResult.analyzeQpskStructure(
         .filter { hypot(it.iq.i, it.iq.q) >= 1e-12 }
     val phases = detected.map { kotlin.math.atan2(it.iq.q, it.iq.i) }
     if (phases.isEmpty()) {
-        return QpskStructureDiagnostics(0, null, null, 0, null, null)
+        return QpskStructureDiagnostics(0, null, 0, null, null)
     }
 
     // Fourfold phase coherence is invariant to an unknown fixed carrier phase.
@@ -166,7 +165,7 @@ fun AdaptiveDetectionResult.analyzeQpskStructure(
     val rms = residuals.takeIf { it.isNotEmpty() }
         ?.let { sqrt(it.map { value -> value * value }.average()) }
     return QpskStructureDiagnostics(
-        phases.size, coherence, null, residuals.size, ratio, rms
+        phases.size, coherence, residuals.size, ratio, rms
     )
 }
 
