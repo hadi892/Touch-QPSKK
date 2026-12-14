@@ -151,40 +151,22 @@ fun AdaptiveDetectionResult.analyzeQpskStructure(
     }
     val coherence = hypot(fourI, fourQ) / phases.size
 
-    // Estimate common phase drift per input sample using the circular mean
-    // of four-times phase increments. QPSK symbol changes vanish modulo pi/2.
-    var driftReal = 0.0
-    var driftImag = 0.0
-    val pairDeltas = ArrayList<Triple<Double, Double, Int>>()
-    for (index in 1 until detected.size) {
-        val gap = detected[index].sampleOffset - detected[index - 1].sampleOffset
-        if (gap <= 0) continue
+    // Differential phase increments should be near multiples of pi/2 for
+    // QPSK, but residual carrier-frequency offset is intentionally not removed.
+    val residuals = ArrayList<Double>()
+    for (index in 1 until phases.size) {
         var delta = phases[index] - phases[index - 1]
         while (delta > Math.PI) delta -= 2.0 * Math.PI
         while (delta < -Math.PI) delta += 2.0 * Math.PI
-        val normalized = delta / gap
-        driftReal += kotlin.math.cos(4.0 * normalized)
-        driftImag += kotlin.math.sin(4.0 * normalized)
-        pairDeltas += Triple(delta, gap.toDouble(), gap)
-    }
-    val driftRate = if (pairDeltas.isEmpty()) null
-        else kotlin.math.atan2(driftImag, driftReal) / 4.0
-    val residuals = ArrayList<Double>()
-    if (driftRate != null) {
-        pairDeltas.forEach { (delta, gap, _) ->
-            var corrected = delta - driftRate * gap
-            while (corrected > Math.PI) corrected -= 2.0 * Math.PI
-            while (corrected < -Math.PI) corrected += 2.0 * Math.PI
-            val nearest = kotlin.math.round(corrected / (Math.PI / 2.0)) * (Math.PI / 2.0)
-            residuals += kotlin.math.abs(corrected - nearest)
-        }
+        val nearest = kotlin.math.round(delta / (Math.PI / 2.0)) * (Math.PI / 2.0)
+        residuals += kotlin.math.abs(delta - nearest)
     }
     val ratio = residuals.takeIf { it.isNotEmpty() }
         ?.count { it <= maximumResidualRad }?.toDouble()?.div(residuals.size)
     val rms = residuals.takeIf { it.isNotEmpty() }
         ?.let { sqrt(it.map { value -> value * value }.average()) }
     return QpskStructureDiagnostics(
-        phases.size, coherence, driftRate, residuals.size, ratio, rms
+        phases.size, coherence, null, residuals.size, ratio, rms
     )
 }
 
