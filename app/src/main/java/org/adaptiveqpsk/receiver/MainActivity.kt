@@ -253,8 +253,30 @@ RMS خطای گذار فاز: ${qpskDiagnostics.transitionResidualRmsRad?.let { 
             val floats = FloatArray(bytes.size / 4) { buffer.float }
             val report = SignalPipeline.process(floats, srText.toDouble(), symText.toDouble())
             val lines = report.notes.joinToString("\n")
+            val adaptiveValidation = if (useAdaptiveOutput) {
+                val plHeaderOk = report.plHeaderOffset >= 0 && report.plHeaderScore >= 0.52
+                """
+اعتبارسنجی مسیر دومرحله‌ای:
+PLHEADER: ${if (plHeaderOk) "نامزد پیدا شد" else "تأیید نشد"} (امتیاز=${"%.4f".format(Locale.US, report.plHeaderScore)})
+PLSC: ${if (report.plsInfo != null) "رمزگشایی شد" else "رمزگشایی نشد"}
+PLFRAME: ${if (report.plFrameValid) "ساختار معتبر" else "نامعتبر/استخراج‌نشده"}
+LDPC: ${if (report.ldpcSuccess) "همگرا" else "ناموفق/اجرا‌نشده"}
+BCH: ${if (report.bchSuccess) "موفق" else "ناموفق/اجرا‌نشده"}
+BBFRAME پذیرفته‌شده: ${report.bbFramesAccepted}
+بسته‌های MPEG-TS معتبر: ${report.tsPackets}
+نتیجه: ${when {
+                    report.tsPackets > 0 && report.patFound && report.pmtFound -> "جریان TS دارای PAT و PMT استخراج شد."
+                    report.bbFramesAccepted > 0 -> "فریم پایه پذیرفته شد، اما TS برنامه‌دار هنوز تأیید نشده است."
+                    report.plsInfo != null -> "PLS رمزگشایی شد، اما مسیر تصحیح خطا و بازیابی TS کامل نشد."
+                    plHeaderOk -> "فقط نامزد PLHEADER دیده شد؛ وجود DVB-S2 تأیید نشده است."
+                    else -> "در این ورودی، ساختار DVB-S2 تأیید نشد."
+                }}
+توضیح مهم: ورودی این آزمون ضرایب مختلط خروجی Matched Filter دومرحله‌ای است، نه نمونهٔ خام RF/IQ. بنابراین نتیجهٔ مثبتِ هم‌بستگی به‌تنهایی اثبات دریافت فیزیکی DVB-S2 نیست.
+                """.trimIndent()
+            } else ""
             status.text = """
 منبع ورودی: ${if (useAdaptiveOutput) "خروجی زمان‌هم‌تراز Matched Filter دومرحله‌ای" else "فایل I/Q انتخاب‌شده"}
+${adaptiveValidation}
 ورودی: ${report.inputSamples} نمونهٔ مختلط
 تأخیر برتر Correlator: ${report.detectedLag}
 امتیاز هم‌بستگی: ${"%.5f".format(Locale.US, report.correlationPeak)}
