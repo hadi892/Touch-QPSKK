@@ -8,7 +8,7 @@ data class PipelineReport(
     val inputSamples: Int, val detectedLag: Int, val correlationPeak: Double,
     val timingOffset: Int, val carrierPhase: Double, val symbols: Int,
     val outputBytes: Int, val tsPackets: Int, val plHeaderOffset: Int, val plHeaderScore: Double,
-    val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val notes: List<String>,
+    val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val plPayloadSymbols: Int, val plFrameValid: Boolean, val notes: List<String>,
     val transportStream: ByteArray
 )
 
@@ -33,6 +33,9 @@ object SignalPipeline {
         val plHeader = DvbS2PlSync.detect(timing.second)
         val pls = if (plHeader.detected) DvbS2Pls.decode(timing.second, plHeader.symbolOffset)
                   else DvbS2PlsResult(false, null, 64, 0.0)
+        val plFrame = if (pls.decoded && pls.info != null)
+            DvbS2PlFrame.extract(timing.second, plHeader.symbolOffset, pls.info)
+            else DvbS2PlFrameResult(false, emptyArray(), 0, "PLFRAME extraction skipped: no decoded PLSC.")
         val carrier = costasQpsk(timing.second)
         val bytes = qpskBitsToBytes(carrier.first)
         val ts = extractTransportStream(bytes)
@@ -51,6 +54,7 @@ object SignalPipeline {
         } else {
             "No PLHEADER candidate: PLSC decoding skipped."
         }
+        notes += plFrame.message
         notes += "Decision-directed QPSK carrier loop: residual phase="
             "%.4f".format(Locale.US, carrier.second) + " rad."
         notes += "QPSK hard decisions: ${carrier.first.size} bits, ${bytes.size} bytes."
@@ -58,7 +62,7 @@ object SignalPipeline {
                   else "No validated 188-byte MPEG-TS packet sequence was recovered."
         notes += "DVB-S2 PLHEADER/PLFRAME, LDPC, BCH and BBFRAME decoding are separate required stages and are not represented by TS sync detection."
         return PipelineReport(x.size, corr.first, corr.second, timing.first.roundToInt(),
-            carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, notes, ts)
+            carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, notes, ts)
     }
 
     private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
