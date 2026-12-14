@@ -7,7 +7,8 @@ data class ComplexSample(val re: Float, val im: Float)
 data class PipelineReport(
     val inputSamples: Int, val detectedLag: Int, val correlationPeak: Double,
     val timingOffset: Int, val carrierPhase: Double, val symbols: Int,
-    val outputBytes: Int, val tsPackets: Int, val plHeaderOffset: Int, val plHeaderScore: Double, val notes: List<String>,
+    val outputBytes: Int, val tsPackets: Int, val plHeaderOffset: Int, val plHeaderScore: Double,
+    val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val notes: List<String>,
     val transportStream: ByteArray
 )
 
@@ -30,6 +31,8 @@ object SignalPipeline {
         val matched = rootRaisedCosineFilter(normalized, sps)
         val timing = gardnerTimingRecovery(matched, sps)
         val plHeader = DvbS2PlSync.detect(timing.second)
+        val pls = if (plHeader.detected) DvbS2Pls.decode(timing.second, plHeader.symbolOffset)
+                  else DvbS2PlsResult(false, null, 64, 0.0)
         val carrier = costasQpsk(timing.second)
         val bytes = qpskBitsToBytes(carrier.first)
         val ts = extractTransportStream(bytes)
@@ -40,7 +43,14 @@ object SignalPipeline {
         notes += "RRC matched filter: roll-off 0.35; Gardner fractional timing recovery; initial phase=" +
             "%.3f".format(Locale.US, timing.first) + " samples."
         notes += if (plHeader.detected) "DVB-S2 PLHEADER correlation detected at symbol ${plHeader.symbolOffset}; normalized metric=" + "%.4f".format(Locale.US, plHeader.normalizedMetric) else "DVB-S2 PLHEADER correlation not confirmed; best metric=" + "%.4f".format(Locale.US, plHeader.normalizedMetric)
-        notes += "PLHEADER detector identifies timing only; PLS/MODCOD and frame length are not decoded."
+        notes += if (pls.decoded && pls.info != null) {
+            val p = pls.info
+            "DVB-S2 PLSC decoded: MODCOD=${p.modcod}, ${if (p.shortFrame) "short" else "normal"} FECFRAME, pilots=${p.pilots}, slots=${p.slots}, PLFRAME length=${p.plFrameSymbols} symbols; RM distance=${pls.hammingDistance}."
+        } else if (plHeader.detected) {
+            "PLHEADER timing candidate found, but PLSC did not pass Reed-Muller unique-decoding threshold (distance=${pls.hammingDistance})."
+        } else {
+            "No PLHEADER candidate: PLSC decoding skipped."
+        }
         notes += "Decision-directed QPSK carrier loop: residual phase="
             "%.4f".format(Locale.US, carrier.second) + " rad."
         notes += "QPSK hard decisions: ${carrier.first.size} bits, ${bytes.size} bytes."
@@ -48,7 +58,7 @@ object SignalPipeline {
                   else "No validated 188-byte MPEG-TS packet sequence was recovered."
         notes += "DVB-S2 PLHEADER/PLFRAME, LDPC, BCH and BBFRAME decoding are separate required stages and are not represented by TS sync detection."
         return PipelineReport(x.size, corr.first, corr.second, timing.first.roundToInt(),
-            carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, notes, ts)
+            carrier.second, carrier.first.size / 2, bytes.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, notes, ts)
     }
 
     private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
