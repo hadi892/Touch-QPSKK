@@ -126,11 +126,15 @@ Pilot blocks: ${report.plsInfo?.pilotBlocks ?: "نامشخص"}
 طول PLFRAME: ${report.plsInfo?.plFrameSymbols ?: "نامشخص"} نماد
 نمادهای payload استخراج‌شده: ${report.plPayloadSymbols}
 وضعیت استخراج PLFRAME: ${if (report.plFrameValid) "موفق" else "ناموفق"}
+LDPC: ${if (report.ldpcSuccess) "همگرا شد" else "همگرایی ناموفق/اجرا نشد"}
+تعداد تکرار LDPC: ${report.ldpcIterations}
+معادلات بررسی‌نشده: ${report.ldpcUnsatisfiedChecks}
+بیت‌های اطلاعات LDPC: ${report.ldpcInformationBits}
 
 $lines
 
 وضعیت DVB-S2:
-آشکارسازی PLHEADER، رمزگشایی PLSC و استخراج payload با حذف pilotها و descrambling اضافه شده‌اند؛ LDPC/BCH مرحلهٔ بعدی زنجیره است.
+آشکارسازی PLHEADER، رمزگشایی PLSC، استخراج payload، demapper نرم QPSK و LDPC اضافه شده‌اند؛ BCH و اتصال BBFRAME مرحلهٔ بعدی زنجیره‌اند.
             """.trimIndent()
             if (report.transportStream.isNotEmpty()) {
                 lastTs = File(cacheDir, "recovered-stream.ts").apply { writeBytes(report.transportStream) }
