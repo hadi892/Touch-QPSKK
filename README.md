@@ -8,6 +8,7 @@ Android application for adaptive analysis of externally acquired complex I/Q rec
 3. Root-raised-cosine matched filtering (roll-off 0.35).
 4. Fractional Gardner symbol-timing recovery.
 5. Differential, non-coherent DVB-S2 PLHEADER timing correlation using SOF and PLSC correlators (90-symbol header detection).
+6. DVB-S2 PLSC differential demapping, PLS scrambler removal, RM(1,6) maximum-likelihood decoding, and MODCOD/FECFRAME/pilot/PLFRAME parameter parsing.
 6. Decision-directed QPSK Costas carrier/phase tracking and hard decisions.
 7. MPEG-TS 188-byte packet synchronization and resynchronization.
 8. A separate DVB-S2 post-FEC BBFRAME processor: BBHEADER CRC/field validation, BB descrambling, SYNCD handling, TS packet reconstruction, and packet CRC reporting.
@@ -17,7 +18,7 @@ Android application for adaptive analysis of externally acquired complex I/Q rec
 The current receiver UI accepts interleaved complex float32 I/Q samples in little-endian order: I0,Q0,I1,Q1,... . Sample rate must be at least twice the symbol rate.
 
 ## DVB-S2 integration status
-The PLHEADER detector reports timing candidates; it does not yet decode PLS/MODCOD or determine PLFRAME payload length. The BBFRAME processor accepts concatenated BCH-decoded BBFRAMEs and is a post-FEC stage; it is not fed by the current QPSK hard-decision path. Standards-compliant PLFRAME payload extraction, soft QPSK demapping/deinterleaving, LDPC decoding, and BCH decoding are still required to connect these stages into a complete DVB-S2 receiver. TS sync detection alone is not equivalent to DVB-S2 FEC decoding.
+The PLHEADER detector reports timing candidates; a separate PLSC decoder now performs differential demapping, descrambling, Reed–Muller codeword search, and derives MODCOD, FECFRAME size, pilot count, and PLFRAME symbol length when the codeword passes its unique-decoding threshold. The BBFRAME processor accepts concatenated BCH-decoded BBFRAMEs and is a post-FEC stage; it is not fed by the current QPSK hard-decision path. Standards-compliant PLFRAME payload extraction, soft QPSK demapping/deinterleaving, LDPC decoding, and BCH decoding are still required to connect these stages into a complete DVB-S2 receiver. TS sync detection alone is not equivalent to DVB-S2 FEC decoding.
 
 The implementation is a research receiver for recorded I/Q data. It does not synthesize received RF observations or create broadcast content in the absence of observations.
 
