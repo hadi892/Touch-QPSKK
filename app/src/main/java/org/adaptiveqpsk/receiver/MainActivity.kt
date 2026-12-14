@@ -257,6 +257,9 @@ FECFRAME: ${report.plsInfo?.let { if (it.shortFrame) "کوتاه" else "عادی
 Pilot blocks: ${report.plsInfo?.pilotBlocks ?: "نامشخص"}
 طول PLFRAME: ${report.plsInfo?.plFrameSymbols ?: "نامشخص"} نماد
 نمادهای payload استخراج‌شده: ${report.plPayloadSymbols}
+بلوک‌های Pilot استفاده‌شده: ${report.pilotBlocksUsed}
+همدوسی متوسط Pilot: ${"%.4f".format(Locale.US, report.pilotCoherence)}
+برآورد CFO از Pilot: ${"%.8g".format(Locale.US, report.pilotResidualFrequencyOffsetPerSymbol)} رادیان بر نماد
 وضعیت استخراج PLFRAME: ${if (report.plFrameValid) "موفق" else "ناموفق"}
 LDPC: ${if (report.ldpcSuccess) "همگرا شد" else "همگرایی ناموفق/اجرا نشد"}
 تعداد تکرار LDPC: ${report.ldpcIterations}
