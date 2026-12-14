@@ -6,7 +6,7 @@ import java.util.Locale
 data class ComplexSample(val re: Float, val im: Float)
 data class PipelineReport(
     val inputSamples: Int, val detectedLag: Int, val correlationPeak: Double,
-    val timingOffset: Int, val carrierPhase: Double, val symbols: Int,
+    val timingOffset: Int, val carrierPhase: Double, val carrierFrequencyOffsetPerSymbol: Double, val symbols: Int,
     val outputBytes: Int, val tsPackets: Int, val plHeaderOffset: Int, val plHeaderScore: Double,
     val plsInfo: DvbS2PlsInfo?, val plsDistance: Int, val plPayloadSymbols: Int, val plFrameValid: Boolean,
     val ldpcSuccess: Boolean, val ldpcIterations: Int, val ldpcUnsatisfiedChecks: Int, val ldpcInformationBits: Int,
@@ -32,11 +32,13 @@ object SignalPipeline {
         val corr = adaptiveCorrelator(normalized)
         val matched = rootRaisedCosineFilter(normalized, sps)
         val timing = gardnerTimingRecovery(matched, sps)
-        val plHeader = DvbS2PlSync.detect(timing.second)
-        val pls = if (plHeader.detected) DvbS2Pls.decode(timing.second, plHeader.symbolOffset)
+        val carrierAcquisition = acquireQpskCarrier(timing.second)
+        val correctedSymbols = carrierAcquisition.second
+        val plHeader = DvbS2PlSync.detect(correctedSymbols)
+        val pls = if (plHeader.detected) DvbS2Pls.decode(correctedSymbols, plHeader.symbolOffset)
                   else DvbS2PlsResult(false, null, 64, 0.0)
         val plFrame = if (pls.decoded && pls.info != null)
-            DvbS2PlFrame.extract(timing.second, plHeader.symbolOffset, pls.info)
+            DvbS2PlFrame.extract(correctedSymbols, plHeader.symbolOffset, pls.info)
             else DvbS2PlFrameResult(false, emptyArray(), 0, "PLFRAME extraction skipped: no decoded PLSC.")
         val soft = if (plFrame.valid && pls.info?.modulationBits == 2)
             DvbS2Qpsk.demap(plFrame.payload)
@@ -51,7 +53,7 @@ object SignalPipeline {
         val bb = if (bch.success && bchParams != null)
             DvbS2Baseband.decodeBchOutput(bch.informationBits, bchParams.k)
             else null
-        val carrier = costasQpsk(timing.second)
+        val carrier = costasQpsk(correctedSymbols)
         val bytes = qpskBitsToBytes(carrier.first)
         val rawTsCandidate = extractTransportStream(bytes)
         val ts = bb?.transportStream ?: ByteArray(0)
@@ -59,6 +61,7 @@ object SignalPipeline {
         notes += "AGC: complex RMS normalization applied."
         notes += "Adaptive complex correlator: lag=${corr.first}, normalized score=" +
             "%.5f".format(Locale.US, corr.second)
+        notes += "QPSK fourth-power carrier acquisition: CFO=" + "%.8g".format(Locale.US, carrierAcquisition.first) + " rad/symbol; correction applied before PLHEADER/PLSC."
         notes += "RRC matched filter: roll-off 0.35; Gardner fractional timing recovery; initial phase=" +
             "%.3f".format(Locale.US, timing.first) + " samples."
         notes += if (plHeader.detected) "DVB-S2 PLHEADER correlation detected at symbol ${plHeader.symbolOffset}; normalized metric=" + "%.4f".format(Locale.US, plHeader.normalizedMetric) else "DVB-S2 PLHEADER correlation not confirmed; best metric=" + "%.4f".format(Locale.US, plHeader.normalizedMetric)
@@ -84,7 +87,7 @@ object SignalPipeline {
         notes += if (ts.isNotEmpty()) "Validated BBFRAME path produced ${ts.size / 188} reconstructed MPEG-TS packet(s)."
                   else "No playback TS emitted: the LDPC → BCH → BBFRAME path did not produce a validated transport stream."
         return PipelineReport(x.size, corr.first, corr.second, timing.first.roundToInt(),
-            carrier.second, carrier.first.size / 2, ts.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, notes, ts)
+            carrier.second, carrierAcquisition.first, carrier.first.size / 2, ts.size, ts.size / 188, plHeader.symbolOffset, plHeader.normalizedMetric, pls.info?.takeIf { pls.decoded }, pls.hammingDistance, plFrame.payload.size, plFrame.valid, ldpc.success, ldpc.iterations, ldpc.unsatisfiedChecks, ldpc.informationBits.size * 8, bch.success, bch.correctedErrors, bb?.framesAccepted ?: 0, notes, ts)
     }
 
     private fun normalizeRms(x: Array<ComplexSample>): Array<ComplexSample> {
@@ -176,6 +179,59 @@ object SignalPipeline {
             t += omega + correction
         }
         return timingCorrection to out.toTypedArray()
+    }
+
+
+    /**
+     * Blind QPSK CFO acquisition on symbol-spaced samples.
+     * Raising normalized symbols to the fourth power removes ideal QPSK data
+     * modulation. The estimate is the principal CFO branch, modulo pi/2 per
+     * symbol (therefore unambiguous only for |CFO| < pi/4 rad/symbol).
+     */
+    private fun acquireQpskCarrier(
+        symbols: Array<ComplexSample>
+    ): Pair<Double, Array<ComplexSample>> {
+        if (symbols.size < 3) return 0.0 to symbols
+        var sumRe = 0.0
+        var sumIm = 0.0
+        var used = 0
+        var previousRe = 0.0
+        var previousIm = 0.0
+        var hasPrevious = false
+        for (sample in symbols) {
+            val magnitude = hypot(sample.re.toDouble(), sample.im.toDouble())
+            if (magnitude < 1e-10 || !magnitude.isFinite()) {
+                hasPrevious = false
+                continue
+            }
+            val re = sample.re / magnitude
+            val im = sample.im / magnitude
+            val z2Re = re * re - im * im
+            val z2Im = 2.0 * re * im
+            val z4Re = z2Re * z2Re - z2Im * z2Im
+            val z4Im = 2.0 * z2Re * z2Im
+            if (hasPrevious) {
+                sumRe += z4Re * previousRe + z4Im * previousIm
+                sumIm += z4Im * previousRe - z4Re * previousIm
+                used++
+            }
+            previousRe = z4Re
+            previousIm = z4Im
+            hasPrevious = true
+        }
+        if (used == 0 || hypot(sumRe, sumIm) < 1e-12) return 0.0 to symbols
+        val cfo = (atan2(sumIm, sumRe) / 4.0).coerceIn(-Math.PI / 4.0, Math.PI / 4.0)
+        val corrected = Array(symbols.size) { index ->
+            val angle = -cfo * index
+            val c = cos(angle)
+            val s = sin(angle)
+            val value = symbols[index]
+            ComplexSample(
+                (value.re * c - value.im * s).toFloat(),
+                (value.re * s + value.im * c).toFloat()
+            )
+        }
+        return cfo to corrected
     }
 
     private fun costasQpsk(x: Array<ComplexSample>): Pair<BooleanArray, Double> {
