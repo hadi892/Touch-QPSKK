@@ -124,11 +124,13 @@ MODCOD: ${report.plsInfo?.modcod ?: "نامشخص"}
 FECFRAME: ${report.plsInfo?.let { if (it.shortFrame) "کوتاه" else "عادی" } ?: "نامشخص"}
 Pilot blocks: ${report.plsInfo?.pilotBlocks ?: "نامشخص"}
 طول PLFRAME: ${report.plsInfo?.plFrameSymbols ?: "نامشخص"} نماد
+نمادهای payload استخراج‌شده: ${report.plPayloadSymbols}
+وضعیت استخراج PLFRAME: ${if (report.plFrameValid) "موفق" else "ناموفق"}
 
 $lines
 
 وضعیت DVB-S2:
-آشکارسازی PLHEADER و رمزگشایی PLSC با کد Reed–Muller اضافه شده است؛ استخراج payload و LDPC/BCH مرحلهٔ بعدی زنجیره است.
+آشکارسازی PLHEADER، رمزگشایی PLSC و استخراج payload با حذف pilotها و descrambling اضافه شده‌اند؛ LDPC/BCH مرحلهٔ بعدی زنجیره است.
             """.trimIndent()
             if (report.transportStream.isNotEmpty()) {
                 lastTs = File(cacheDir, "recovered-stream.ts").apply { writeBytes(report.transportStream) }
