@@ -1,6 +1,7 @@
 package org.touchqpsk.detector
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.InputDevice
@@ -79,6 +80,11 @@ class MainActivity : Activity() {
                 refresh()
             }
         }
+        val observerButton = Button(this).apply {
+            text = "مشاهده‌گر محیط، میدان و زنجیرهٔ Matched Filter"
+            textSize = 18f
+            setOnClickListener { startActivity(Intent(this@MainActivity, ObserverActivity::class.java)) }
+        }
         val export = Button(this).apply {
             text = "ذخیرهٔ داده‌های واقعی در CSV"
             textSize = 18f
@@ -102,6 +108,7 @@ class MainActivity : Activity() {
         root.addView(capture, LinearLayout.LayoutParams(-1, 260))
         root.addView(modeButton)
         root.addView(analyze)
+        root.addView(observerButton)
         root.addView(export)
         root.addView(reset)
         root.addView(report)
