@@ -31,7 +31,7 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, 18)
         })
         root.addView(TextView(this).apply {
-            text = "زنجیرهٔ پردازش سیگنال: جست‌وجوی تطبیقی، Correlator، فیلتر تطبیق‌یافته، بازیابی زمان و فاز، QPSK، فریم DVB-S2 و MPEG-TS"
+            text = "زنجیرهٔ پردازش سیگنال: جست‌وجوی تطبیقی، Correlator، فیلتر تطبیق‌یافته، بازیابی زمان و فاز، آشکارسازی PLHEADER، QPSK و MPEG-TS"
             textSize = 17f
             setPadding(0, 0, 0, 18)
         })
@@ -117,11 +117,13 @@ class MainActivity : Activity() {
 نمادهای QPSK: ${report.symbols}
 بایت‌های خروجی: ${report.outputBytes}
 بسته‌های TS هم‌تراز: ${report.tsPackets}
+آغاز PLHEADER: ${report.plHeaderOffset}
+امتیاز هم‌بستگی PLHEADER: ${"%.4f".format(Locale.US, report.plHeaderScore)}
 
 $lines
 
 وضعیت DVB-S2:
-رمزگشایی استاندارد DVB-S2 شامل PLFRAME، BCH و LDPC هنوز در این نسخه پیاده‌سازی نشده است.
+آشکارساز هم‌بستگی ۹۰ نمادی PLHEADER و پردازش BBFRAME پس از FEC اضافه شده‌اند؛ رمزگشایی PLS/MODCOD، LDPC و BCH هنوز به زنجیرهٔ اصلی متصل نشده‌اند.
             """.trimIndent()
             if (report.transportStream.isNotEmpty()) {
                 lastTs = File(cacheDir, "recovered-stream.ts").apply { writeBytes(report.transportStream) }
