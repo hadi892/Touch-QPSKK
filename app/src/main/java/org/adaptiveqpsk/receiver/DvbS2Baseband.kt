@@ -28,6 +28,7 @@ data class DvbS2BasebandReport(
     val framesRejected: Int,
     val tsPackets: Int,
     val invalidTsHeaders: Int,
+    val continuityErrors: Int,
     val transportStream: ByteArray,
     val messages: List<String>
 )
@@ -115,16 +116,18 @@ object DvbS2Baseband {
         }
 
         val ts = output.toByteArray()
+        val continuityErrors = countContinuityErrors(ts)
         val messages = listOf(
             "BBFRAME post-FEC input: $frameCount frame(s), Kbch=$kbchBits bits.",
             "BBHEADER CRC-8 validation and UPL/DFL/SYNCD checks applied.",
             "BB descrambling and 188-byte TS packet reconstruction applied; malformed TS headers are excluded from playback output.",
             "Accepted=$accepted, rejected=$rejected, TS packets=${ts.size / TS_PACKET_BYTES}, malformed TS headers=$invalidTsHeaders.",
+            "MPEG-TS continuity-counter anomalies by PID: $continuityErrors (diagnostic only; packets are retained).",
             "No packet-level CRC-8 is assumed; MPEG-TS packets are preserved without synthetic TEI marking.",
             "This stage requires BCH-decoded BBFRAME input; it does not perform PL synchronization, LDPC, or BCH decoding."
         )
         return DvbS2BasebandReport(frameCount, accepted, rejected,
-            ts.size / TS_PACKET_BYTES, invalidTsHeaders, ts, messages)
+            ts.size / TS_PACKET_BYTES, invalidTsHeaders, continuityErrors, ts, messages)
     }
 
     fun parseHeader(frame: ByteArray): DvbS2BbHeader? {
@@ -156,6 +159,47 @@ object DvbS2Baseband {
             syncByte = sync,
             syncdBits = syncd
         )
+    }
+
+    /**
+     * Count continuity-counter anomalies independently per PID.
+     * Payload packets increment modulo 16; adaptation-only packets do not.
+     * Repeated counters are tolerated as legal duplicate packets. Null PID is ignored.
+     */
+    private fun countContinuityErrors(stream: ByteArray): Int {
+        val lastCounter = HashMap<Int, Int>()
+        var errors = 0
+        var offset = 0
+        while (offset + TS_PACKET_BYTES <= stream.size) {
+            val packet = stream.copyOfRange(offset, offset + TS_PACKET_BYTES)
+            offset += TS_PACKET_BYTES
+            if ((packet[0].toInt() and 0xff) != 0x47) continue
+            val pid = ((packet[1].toInt() and 0x1f) shl 8) or (packet[2].toInt() and 0xff)
+            if (pid == 0x1fff) continue
+            val control = (packet[3].toInt() ushr 4) and 0x3
+            if (control == 0) continue
+            val counter = packet[3].toInt() and 0x0f
+            val adaptationLength = if (control == 2 || control == 3) packet[4].toInt() and 0xff else 0
+            val discontinuity = adaptationLength > 0 &&
+                ((packet[5].toInt() and 0x80) != 0)
+            if (discontinuity) {
+                lastCounter.remove(pid)
+                continue
+            }
+            val previous = lastCounter[pid]
+            val hasPayload = control == 1 || control == 3
+            if (previous != null) {
+                if (hasPayload) {
+                    val expected = (previous + 1) and 0x0f
+                    if (counter != expected && counter != previous) errors++
+                } else if (counter != previous) {
+                    errors++
+                }
+            }
+            if (hasPayload && previous != counter) lastCounter[pid] = counter
+            else if (previous == null) lastCounter[pid] = counter
+        }
+        return errors
     }
 
     /** Basic MPEG-TS header checks; no invented packet CRC is applied. */
