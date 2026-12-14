@@ -7,6 +7,7 @@ import kotlin.math.sin
 data class DvbS2SoftDemapResult(
     val llr: FloatArray,
     val residualPhase: Double,
+    val residualFrequencyOffsetPerSymbol: Double,
     val noiseVariance: Double
 )
 
@@ -31,7 +32,10 @@ object DvbS2Qpsk {
             rotatedQ[i] = im
             val di = if (re >= 0f) 1f else -1f
             val dq = if (im >= 0f) 1f else -1f
-            val error = (di * im - dq * re).toDouble()
+            val magnitude = kotlin.math.hypot(re.toDouble(), im.toDouble()).coerceAtLeast(1e-9)
+            // Normalize the decision-directed phase detector so loop gain is
+            // substantially less dependent on received amplitude.
+            val error = ((di * im - dq * re) / magnitude).toDouble()
             errorPower += (abs(re) - abs(im)).let { it * it }.toDouble()
             frequency = (frequency + beta * error).coerceIn(-0.20, 0.20)
             phase += frequency + alpha * error
@@ -45,6 +49,6 @@ object DvbS2Qpsk {
             llr[2 * i] = (rotatedI[i] * scale).coerceIn(-80.0, 80.0).toFloat()
             llr[2 * i + 1] = (rotatedQ[i] * scale).coerceIn(-80.0, 80.0).toFloat()
         }
-        return DvbS2SoftDemapResult(llr, phase, variance)
+        return DvbS2SoftDemapResult(llr, phase, frequency, variance)
     }
 }
