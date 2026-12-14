@@ -136,14 +136,13 @@ fun AdaptiveDetectionResult.analyzeQpskStructure(
 ): QpskStructureDiagnostics {
     require(maximumResidualRad in 0.0..(Math.PI / 2.0))
     val detected = frames.filter { it.environmentPresent && it.fieldPresent }
-    val phases = detected.mapNotNull { frame ->
-        val magnitude = hypot(frame.iq.i, frame.iq.q)
-        if (magnitude < 1e-12) null else kotlin.math.atan2(frame.iq.q, frame.iq.i)
-    }
+        .filter { hypot(it.iq.i, it.iq.q) >= 1e-12 }
+    val phases = detected.map { kotlin.math.atan2(it.iq.q, it.iq.i) }
     if (phases.isEmpty()) {
         return QpskStructureDiagnostics(0, null, null, 0, null, null)
     }
 
+    // Fourfold phase coherence is invariant to an unknown fixed carrier phase.
     var fourI = 0.0
     var fourQ = 0.0
     phases.forEach { phase ->
@@ -151,26 +150,41 @@ fun AdaptiveDetectionResult.analyzeQpskStructure(
         fourQ += kotlin.math.sin(4.0 * phase)
     }
     val coherence = hypot(fourI, fourQ) / phases.size
-    val commonOffset = kotlin.math.atan2(fourQ, fourI) / 4.0
 
-    val residuals = ArrayList<Double>()
-    for (index in 1 until phases.size) {
+    // Estimate common phase drift per input sample using the circular mean
+    // of four-times phase increments. QPSK symbol changes vanish modulo pi/2.
+    var driftReal = 0.0
+    var driftImag = 0.0
+    val pairDeltas = ArrayList<Triple<Double, Double, Int>>()
+    for (index in 1 until detected.size) {
+        val gap = detected[index].sampleOffset - detected[index - 1].sampleOffset
+        if (gap <= 0) continue
         var delta = phases[index] - phases[index - 1]
         while (delta > Math.PI) delta -= 2.0 * Math.PI
         while (delta < -Math.PI) delta += 2.0 * Math.PI
-        // Remove the estimated common phase drift, then fold to the nearest
-        // QPSK transition class (0, pi/2, pi, or 3pi/2).
-        var folded = delta - commonOffset
-        while (folded > Math.PI) folded -= 2.0 * Math.PI
-        while (folded < -Math.PI) folded += 2.0 * Math.PI
-        val nearest = kotlin.math.round(folded / (Math.PI / 2.0)) * (Math.PI / 2.0)
-        residuals += kotlin.math.abs(folded - nearest)
+        val normalized = delta / gap
+        driftReal += kotlin.math.cos(4.0 * normalized)
+        driftImag += kotlin.math.sin(4.0 * normalized)
+        pairDeltas += Triple(delta, gap.toDouble(), gap)
     }
-    val fit = residuals.takeIf { it.isNotEmpty() }
-    val ratio = fit?.count { it <= maximumResidualRad }?.toDouble()?.div(fit.size)
-    val rms = fit?.let { sqrt(it.map { value -> value * value }.average()) }
+    val driftRate = if (pairDeltas.isEmpty()) null
+        else kotlin.math.atan2(driftImag, driftReal) / 4.0
+    val residuals = ArrayList<Double>()
+    if (driftRate != null) {
+        pairDeltas.forEach { (delta, gap, _) ->
+            var corrected = delta - driftRate * gap
+            while (corrected > Math.PI) corrected -= 2.0 * Math.PI
+            while (corrected < -Math.PI) corrected += 2.0 * Math.PI
+            val nearest = kotlin.math.round(corrected / (Math.PI / 2.0)) * (Math.PI / 2.0)
+            residuals += kotlin.math.abs(corrected - nearest)
+        }
+    }
+    val ratio = residuals.takeIf { it.isNotEmpty() }
+        ?.count { it <= maximumResidualRad }?.toDouble()?.div(residuals.size)
+    val rms = residuals.takeIf { it.isNotEmpty() }
+        ?.let { sqrt(it.map { value -> value * value }.average()) }
     return QpskStructureDiagnostics(
-        phases.size, coherence, commonOffset, residuals.size, ratio, rms
+        phases.size, coherence, driftRate, residuals.size, ratio, rms
     )
 }
 
