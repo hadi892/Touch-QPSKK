@@ -116,7 +116,7 @@ object DvbS2Baseband {
             "BBHEADER CRC-8 validation and UPL/DFL/SYNCD checks applied.",
             "BB descrambling and 188-byte TS packet reconstruction applied.",
             "Accepted=$accepted, rejected=$rejected, TS packets=${ts.size / TS_PACKET_BYTES}, malformed TS headers=$invalidTsHeaders.",
-            "No packet-level CRC-8 is assumed; MPEG-TS packets are preserved without synthetic TEI marking."
+            "No packet-level CRC-8 is assumed; MPEG-TS packets are preserved without synthetic TEI marking.",
             "This stage requires BCH-decoded BBFRAME input; it does not perform PL synchronization, LDPC, or BCH decoding."
         )
         return DvbS2BasebandReport(frameCount, accepted, rejected,
