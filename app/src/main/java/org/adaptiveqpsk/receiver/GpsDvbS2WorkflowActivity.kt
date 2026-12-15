@@ -34,6 +34,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
     private val route = mutableListOf<Location>()
     private var measurementUri: Uri? = null
     private var spatialIq: FloatArray? = null
+    private var spatialTimestamps: LongArray? = null
     private var transportStream: File? = null
     private val requestGps = 301
     private val chooseMeasurements = 302
@@ -161,6 +162,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
         try {
             synchronized(route) { route.clear() }
             spatialIq = null
+            spatialTimestamps = null
             transportStream?.delete()
             transportStream = null
             logger.start()
@@ -221,6 +223,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
             }
             val fit = GpsSpatialWaveReconstructor.reconstruct(observations, wavelength.text.toString().toDouble())
             spatialIq = fit.toFloatIq()
+            spatialTimestamps = LongArray(observations.size) { observations[it].timestampNanos }
             status.text = """
 مرحله ۲ کامل شد؛ خروجی I/Q مکانی تولید شد.
 نقاط GPS ثبت‌شده: ${fixes.size}
@@ -235,6 +238,7 @@ RMS خطای برازش: ${"%.7g".format(Locale.US, fit.residualRms)}
 """.trimIndent()
         } catch (e: Exception) {
             spatialIq = null
+            spatialTimestamps = null
             status.text = "مرحله ۲ انجام نشد: ${e.message}"
         }
     }
@@ -244,8 +248,7 @@ RMS خطای برازش: ${"%.7g".format(Locale.US, fit.residualRms)}
             val iq = spatialIq ?: error("ابتدا مرحله ۲ را کامل کن؛ I/Q مکانی موجود نیست.")
             val rate = sampleRate.text.toString().toDouble()
             val symbols = symbolRate.text.toString().toDouble()
-            val observations = synchronized(route) { route.map { Location(it) } }
-            val timestamps = observations.map { it.elapsedRealtimeNanos }
+            val timestamps = spatialTimestamps?.toList() ?: error("زمان‌بندی I/Q مرحله ۲ موجود نیست.")
             require(timestamps.size == iq.size / 2) {
                 "تعداد نقاط مسیر با تعداد نمونه‌های I/Q یکسان نیست؛ ورودی مرحله ۲ ناقص است."
             }
