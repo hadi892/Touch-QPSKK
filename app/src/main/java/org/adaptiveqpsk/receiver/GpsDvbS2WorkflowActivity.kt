@@ -142,6 +142,10 @@ class GpsDvbS2WorkflowActivity : Activity() {
             setOnClickListener { estimateKuWaveFromMeasurements() }
         })
         root.addView(Button(this).apply {
+            text = "تحلیل چندموجی و بازتاب‌ها (Multipath)"
+            setOnClickListener { analyzeKuMultipath() }
+        })
+        root.addView(Button(this).apply {
             text = "تحلیل فقط مسیر GPS (بدون فایل field_value)"
             setOnClickListener { analyzeGpsRouteOnly() }
         })
@@ -365,6 +369,41 @@ RMS جواب دومِ مستقل: ${estimate.secondBestResidualRms}
 """.trimIndent()
         } catch (e: Exception) {
             status.text = "تخمین خودکار Ku انجام نشد: ${e.message}"
+        }
+    }
+
+    /**
+     * Compares a one-wave Ku fit with a jointly fitted two-wave spatial model.
+     * The result is diagnostic only and never replaces receiver I/Q.
+     */
+    private fun analyzeKuMultipath() {
+        try {
+            val observations = matchedObservations
+                ?: error("ابتدا CSV میدان را با مسیر GPS تطبیق بده و مرحلهٔ ۲ را اجرا کن.")
+            val first = KuSpatialWaveEstimator.estimate(observations)
+            val result = KuMultipathAnalyzer.analyze(observations, first)
+            status.text = """
+تحلیل چندموجی (Multipath) انجام شد.
+تعداد اندازه‌گیری‌های واقعی: ${observations.size}
+تعداد حالت‌های بررسی‌شده برای موج دوم: ${result.candidatesEvaluated}
+RMS مدل تک‌موجی: ${"%.7g".format(Locale.US, result.singleWaveRms)}
+RMS مدل دوموجی: ${"%.7g".format(Locale.US, result.twoWaveRms)}
+کاهش خطای RMS: ${"%.2f".format(Locale.US, result.rmsReductionPercent)}%
+بهبود شاخص BIC تقریبی: ${"%.3f".format(Locale.US, result.bicLikeImprovement)}
+طول موج مؤلفهٔ دوم: ${"%.6f".format(Locale.US, result.secondWavelengthMeters)} m
+فرکانس متناظر مؤلفهٔ دوم: ${"%.4f".format(Locale.US, 299792458.0 / result.secondWavelengthMeters / 1e9)} GHz
+سمت مؤلفهٔ دوم: ${"%.1f".format(Locale.US, Math.toDegrees(result.secondAzimuthRadians))} deg
+ارتفاع مؤلفهٔ دوم: ${"%.1f".format(Locale.US, Math.toDegrees(result.secondElevationRadians))} deg
+دامنهٔ مؤلفهٔ دوم: ${"%.7g".format(Locale.US, result.secondAmplitude)}
+فاز مؤلفهٔ دوم: ${"%.7g".format(Locale.US, result.secondPhaseRadians)} rad
+نسبت دامنهٔ موج دوم به اول: ${"%.4f".format(Locale.US, result.secondToFirstAmplitudeRatio)}
+
+نتیجه: ${result.interpretation}
+
+محدودیت: جست‌وجوی چندین جهت و طول موج می‌تواند بهبود تصادفی برازش ایجاد کند؛ بنابراین BIC اینجا شاخص اکتشافی است، نه آزمون آماری کالیبره‌شده. بازتاب، موج دوم یا دریافت واقعی فقط با این برازش اثبات نمی‌شود. نتیجهٔ چندموجی به I/Q و زنجیرهٔ DVB-S2 وصل نشده است.
+""".trimIndent()
+        } catch (e: Exception) {
+            status.text = "تحلیل چندموجی انجام نشد: ${e.message}"
         }
     }
 
