@@ -98,7 +98,7 @@ The PLHEADER detector reports timing candidates; a separate PLSC decoder now per
 The implementation is a research receiver for recorded I/Q data. It does not synthesize received RF observations or create broadcast content in the absence of observations.
 
 ## Build
-GitHub Actions builds a debug APK on pushes to `touch-qpsk-project-fix` and on manual dispatch.
+GitHub Actions builds a debug APK on pushes to `touch-qpsk-project-fix`, `gps-spatial-wave-dvbs2`, and `gps-route-to-dvbs2-player`, and on manual dispatch. The guided GPS-to-DVB-S2 workflow branch is therefore included in automatic APK builds. The uploaded artifact is named `Adaptive-QPSK-debug`.
 
 
 ## Guided GPS-to-DVB-S2 four-stage workflow
