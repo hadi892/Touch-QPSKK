@@ -38,10 +38,12 @@ class GpsDvbS2WorkflowActivity : Activity() {
     private var matchedObservations: List<GpsFieldObservation>? = null
     private var spatialIq: FloatArray? = null
     private var spatialTimestamps: LongArray? = null
+    private var measuredBasebandIq: MeasuredBasebandIq? = null
     private var transportStream: File? = null
     private val requestGps = 301
     private val chooseMeasurements = 302
     private val exportRouteRequest = 303
+    private val chooseBasebandIqRequest = 304
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -168,8 +170,21 @@ class GpsDvbS2WorkflowActivity : Activity() {
         root.addView(sampleRate)
         root.addView(symbolRate)
         root.addView(Button(this).apply {
-            text = "تحویل I/Q مرحله ۲ به زنجیرهٔ DVB-S2"
+            text = "انتخاب فایل I/Q زمانیِ اندازه‌گیری‌شده (CSV)"
+            setOnClickListener {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/*"
+                }, chooseBasebandIqRequest)
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "اجرای زنجیرهٔ پردازش DVB-S2 روی I/Q اندازه‌گیری‌شده"
             setOnClickListener { runReceiver() }
+        })
+        root.addView(TextView(this).apply {
+            text = "فرمت ورودی: timestamp_nanos,i,q؛ حداقل ۴۰۹۶ نمونهٔ مختلط. زمان‌ها باید زمان واقعی نمونه‌های I/Q از یک ساعت یکنواخت باشند. I/Q حاصل از مدل مکانی GPS به‌عنوان ورودی زمانی رمزگشا استفاده نمی‌شود."
+            textSize = 14f
         })
 
         root.addView(TextView(this).apply {
@@ -254,6 +269,26 @@ class GpsDvbS2WorkflowActivity : Activity() {
         } else if (requestCode == chooseMeasurements && resultCode == RESULT_OK) {
             measurementUri = data?.data
             status.text = "فایل انتخاب شد. timestamp_nanos باید در همان تبلت با ساعت یکنواخت SystemClock.elapsedRealtimeNanos() ثبت شده باشد؛ برنامه موقعیت GPS متناظر را بین دو نقطه درون‌یابی می‌کند."
+        } else if (requestCode == chooseBasebandIqRequest && resultCode == RESULT_OK) {
+            try {
+                val uri = data?.data ?: error("فایل I/Q انتخاب نشد.")
+                val csv = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("فایل I/Q باز نشد.")
+                val parsed = MeasuredBasebandIqCsv.parse(csv)
+                measuredBasebandIq = parsed
+                transportStream?.delete()
+                transportStream = null
+                status.text = """
+فایل I/Q زمانیِ اندازه‌گیری‌شده پذیرفته شد.
+تعداد نمونه‌های مختلط: ${parsed.complexSampleCount}
+نرخ نمونه‌برداری محاسبه‌شده از timestampها: ${"%.3f".format(Locale.US, parsed.sampleRateHz)} sample/s
+بیشترین جیتر نسبی بازه‌ها: ${"%.4f".format(Locale.US, parsed.maxRelativeIntervalJitter * 100.0)}%
+این فایل مستقل از I/Q مکانی GPS است و فقط پس از کنترل نرخ و زمان‌بندی وارد زنجیرهٔ DVB-S2 می‌شود.
+""".trimIndent()
+            } catch (e: Exception) {
+                measuredBasebandIq = null
+                status.text = "فایل I/Q زمانی پذیرفته نشد: ${e.message}"
+            }
         }
     }
 
@@ -460,49 +495,50 @@ I/Q دریافتی: تولید نشد.
 
     private fun runReceiver() {
         try {
-            val iq = spatialIq ?: error("ابتدا مرحله ۲ را کامل کن؛ I/Q مکانی موجود نیست.")
-            val rate = sampleRate.text.toString().toDouble()
+            val measured = measuredBasebandIq
+                ?: error("ابتدا فایل I/Q زمانیِ اندازه‌گیری‌شده را در قالب CSV انتخاب کن.")
             val symbols = symbolRate.text.toString().toDouble()
-            val timestamps = spatialTimestamps?.toList() ?: error("زمان‌بندی I/Q مرحله ۲ موجود نیست.")
-            require(timestamps.size == iq.size / 2) {
-                "تعداد نقاط مسیر با تعداد نمونه‌های I/Q یکسان نیست؛ ورودی مرحله ۲ ناقص است."
+            val configuredRate = sampleRate.text.toString().toDouble()
+            val measuredRate = measured.sampleRateHz
+            require(configuredRate.isFinite() && configuredRate > 0.0 &&
+                kotlin.math.abs(measuredRate - configuredRate) / configuredRate <= 0.01) {
+                "نرخ محاسبه‌شده از timestampها (${"%.4f".format(Locale.US, measuredRate)} Hz) با نرخ تنظیم‌شده تطبیق ندارد."
             }
-            require(iq.size >= 8192) { "برای زنجیرهٔ گیرنده حداقل ۴۰۹۶ زوج I/Q لازم است." }
-            require(rate > 0.0 && symbols > 0.0 && rate / symbols >= 2.0) {
-                "نرخ نمونه‌برداری باید حداقل دو برابر نرخ نماد باشد."
+            require(measured.maxRelativeIntervalJitter <= 0.01) {
+                "جیتر زمانی نمونه‌های I/Q بیش از ۱٪ است؛ ورودی برای این زنجیره یکنواخت نیست."
             }
-            val intervals = timestamps.zipWithNext { a, b -> (b - a) * 1e-9 }
-            require(intervals.isNotEmpty() && intervals.all { it > 0.0 })
-            val mean = intervals.average()
-            val jitter = intervals.maxOf { kotlin.math.abs(it - mean) / mean }
-            require(jitter <= 0.01) { "نمونه‌های GPS از نظر زمانی یکنواخت نیستند؛ داده‌ها به نرخ DVB-S2 تبدیل یا جعل نمی‌شوند." }
-            val measuredRate = 1.0 / mean
-            require(kotlin.math.abs(measuredRate - rate) / rate <= 0.01) {
-                "نرخ واقعی نقاط GPS (${"%.4f".format(Locale.US, measuredRate)} Hz) با نرخ ورودی تنظیم‌شده تطبیق ندارد."
+            require(symbols.isFinite() && symbols > 0.0 && measuredRate / symbols >= 2.0) {
+                "نرخ نمونه‌برداری واقعی باید حداقل دو برابر نرخ نماد باشد."
             }
-
-            val report = ReceiverController.processMeasuredIq(iq, measuredRate, symbols)
+            require(measured.complexSampleCount >= 4096)
+            val report = ReceiverController.processMeasuredIq(
+                measured.interleavedIq, measuredRate, symbols
+            )
             val ts = report.pipeline.transportStream
             require(ts.size >= 188 && ts.size % 188 == 0) {
                 "زنجیرهٔ DVB-S2 جریان MPEG-TS معتبر استخراج نکرد. وضعیت: ${report.stage}"
             }
-            transportStream = File(cacheDir, "gps-workflow-recovered.ts").apply { writeBytes(ts) }
+            transportStream = File(cacheDir, "measured-iq-recovered.ts").apply { writeBytes(ts) }
             status.text = """
-مرحله ۳ کامل شد.
-نمونه‌های I/Q: ${report.pipeline.inputSamples / 2}
-نرخ واقعی: ${"%.4f".format(Locale.US, measuredRate)} Hz
-PLHEADER: ${report.pipeline.plHeaderOffset}
+پردازش ورودی I/Q اندازه‌گیری‌شده انجام شد.
+نمونه‌های مختلط: ${report.pipeline.inputSamples / 2}
+نرخ واقعی محاسبه‌شده: ${"%.4f".format(Locale.US, measuredRate)} Hz
+جیتر زمانی: ${"%.4f".format(Locale.US, measured.maxRelativeIntervalJitter * 100.0)}%
+PLHEADER: ${if (report.pipeline.plFrameValid) "قاب معتبر" else "تأیید نشد"}
 MODCOD: ${report.pipeline.plsInfo?.modcod ?: "تأیید نشد"}
 LDPC: ${report.pipeline.ldpcSuccess}
 BCH: ${report.pipeline.bchSuccess}
+BBFRAME پذیرفته‌شده: ${report.pipeline.bbFramesAccepted}
 بسته‌های TS: ${report.pipeline.tsPackets}
 حجم MPEG-TS: ${ts.size} بایت
+کشف سرویس: ${report.services?.services?.size ?: 0} سرویس
 
-خروجی مرحله ۳ به مرحله ۴ تحویل داده شد.
+خروجی فقط در صورت عبور از اعتبارسنجی زنجیرهٔ LDPC، BCH و BBFRAME برای پخش ذخیره می‌شود.
 """.trimIndent()
         } catch (e: Exception) {
+            transportStream?.delete()
             transportStream = null
-            status.text = "مرحله ۳ انجام نشد: ${e.message}"
+            status.text = "پردازش I/Q یا استخراج MPEG-TS انجام نشد: ${e.message}"
         }
     }
 
