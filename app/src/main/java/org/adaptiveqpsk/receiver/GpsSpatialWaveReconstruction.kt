@@ -88,7 +88,7 @@ object GpsSpatialWaveReconstruction {
             "GPS fixes must move far enough to define distinct spatial samples."
         }
         val medianGap = gaps.sorted()[gaps.size / 2]
-        require(medianGap <= 1.0 / (2.0 * maxSpatialFrequencyCyclesPerMeter)) {
+        require(gaps.maxOrNull()!! <= 1.0 / (2.0 * maxSpatialFrequencyCyclesPerMeter)) {
             "Spatial Nyquist failed: GPS spacing is too large for the declared field bandwidth."
         }
         val step = outputSpacingMeters ?: medianGap
@@ -195,6 +195,27 @@ object GpsSpatialWaveReconstruction {
         return bestOffset to bestScore.coerceIn(0.0, 1.0)
     }
 
+    /** Applies a causal complex matched filter (conjugated, time-reversed reference). */
+    fun applyMatchedFilter(
+        observation: Array<ComplexSample>,
+        reference: Array<ComplexSample>
+    ): Array<ComplexSample> {
+        require(reference.isNotEmpty() && observation.size >= reference.size)
+        var referenceEnergy = 0.0
+        reference.forEach { referenceEnergy += it.re.toDouble() * it.re + it.im.toDouble() * it.im }
+        require(referenceEnergy > 1e-20) { "Matched-filter reference has zero energy." }
+        return Array(observation.size - reference.size + 1) { offset ->
+            var re = 0.0; var im = 0.0
+            for (k in reference.indices) {
+                val x = observation[offset + k]
+                val h = reference[k]
+                re += h.re * x.re + h.im * x.im
+                im += h.re * x.im - h.im * x.re
+            }
+            ComplexSample((re / referenceEnergy).toFloat(), (im / referenceEnergy).toFloat())
+        }
+    }
+
     /**
      * Full chain entry point. The field observations and reference are physical
      * measurements/calibrated references. spatialSampleRateHz is meaningful only
@@ -215,8 +236,12 @@ object GpsSpatialWaveReconstruction {
         val reconstructed = reconstruct(observations, maxSpatialFrequencyCyclesPerMeter)
         val (offset, peak) = correlate(reconstructed.samples, matchedFilterReference)
         require(offset >= 0 && peak > 0.0) { "Matched-filter reference did not correlate with the measured field." }
-        val iq = FloatArray(reconstructed.samples.size * 2)
-        reconstructed.samples.forEachIndexed { i, v ->
+        val filtered = applyMatchedFilter(reconstructed.samples, matchedFilterReference)
+        require(filtered.size >= 4096) {
+            "Matched-filter output is shorter than the DVB-S2 decoder minimum of 4096 complex samples."
+        }
+        val iq = FloatArray(filtered.size * 2)
+        filtered.forEachIndexed { i, v ->
             iq[2 * i] = v.re; iq[2 * i + 1] = v.im
         }
         // SignalPipeline performs RRC, Gardner timing recovery, QPSK carrier
