@@ -21,11 +21,15 @@ class MainActivity : Activity() {
     private var lastTs: File? = null
     private var lastAdaptiveIqFile: File? = null
     private lateinit var gpsLogger: GpsTrackLogger
+    private var fieldCsvUri: Uri? = null
+    private var lastSpatialFit: SpatialWaveIqResult? = null
     private val openIq = 41
     private val openEnvironmentTemplate = 42
     private val openFieldTemplate = 43
     private val exportGpsTrack = 44
     private val requestGpsPermission = 45
+    private val openFieldCsv = 46
+    private val exportSpatialCsv = 47
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,6 +107,34 @@ class MainActivity : Activity() {
             text = "سه فایل برای آشکارسازی انتخاب نشده‌اند. قالب هر فایل: complex float32، ترتیب I سپس Q، little-endian."
         }
 
+        val chooseFieldCsv = Button(this).apply {
+            text = "انتخاب CSV اندازه‌گیری واقعی میدان + GPS"
+            setOnClickListener { chooseFile(openFieldCsv) }
+        }
+        val wavelength = EditText(this).apply {
+            hint = "طول موج مکانی مدل (متر)"
+            setText("0.025")
+            inputType = 8192
+        }
+        val reconstructSpatial = Button(this).apply {
+            text = "بازسازی موج مکانی و استخراج I/Q"
+            setOnClickListener { runSpatialReconstruction(wavelength.text.toString()) }
+        }
+        val exportSpatial = Button(this).apply {
+            text = "ذخیرهٔ خروجی بازسازی مکانی CSV"
+            setOnClickListener {
+                if (lastSpatialFit == null) {
+                    toast("ابتدا بازسازی مکانی را اجرا کن.")
+                } else {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_TITLE, "spatial-wave-iq.csv")
+                    }, exportSpatialCsv)
+                }
+            }
+        }
+
         gpsLogger = GpsTrackLogger(this) { fix ->
             status.post {
                 status.text = """
@@ -154,8 +186,57 @@ class MainActivity : Activity() {
         root.addView(startGps)
         root.addView(stopGps)
         root.addView(saveGps)
+        root.addView(chooseFieldCsv)
+        root.addView(wavelength)
+        root.addView(reconstructSpatial)
+        root.addView(exportSpatial)
         root.addView(status)
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun runSpatialReconstruction(wavelengthText: String) {
+        val uri = fieldCsvUri
+        if (uri == null) {
+            toast("ابتدا CSV اندازه‌گیری‌های واقعی میدان را انتخاب کن.")
+            return
+        }
+        try {
+            val wavelength = wavelengthText.toDouble()
+            val observations = contentResolver.openInputStream(uri)?.use { GpsFieldCsv.read(it) }
+                ?: error("فایل اندازه‌گیری قابل خواندن نیست.")
+            val fit = GpsSpatialWaveReconstructor.reconstruct(observations, wavelength)
+            lastSpatialFit = fit
+            status.text = """
+بازسازی مکانی انجام شد.
+تعداد اندازه‌گیری‌های واقعی: ${observations.size}
+طول مسیر ثبت‌شده: ${"%.4f".format(Locale.US, fit.positionsMeters.last())} متر
+طول موج مدل: ${"%.6g".format(Locale.US, fit.wavelengthMeters)} متر
+مولفهٔ DC: ${"%.6g".format(Locale.US, fit.dcOffset)}
+ضریب کسینوسی a: ${"%.6g".format(Locale.US, fit.cosineCoefficient)}
+ضریب سینوسی b: ${"%.6g".format(Locale.US, fit.sineCoefficient)}
+دامنهٔ برازش‌شده: ${"%.6g".format(Locale.US, fit.amplitude)}
+فاز برازش‌شده: ${"%.6f".format(Locale.US, fit.phaseRadians)} رادیان
+RMS باقیمانده: ${"%.6g".format(Locale.US, fit.residualRms)}
+
+I/Q مکانی برای ${fit.i.size} نقطه محاسبه شد.
+این I/Q نمایش مربعیِ مدل مکانی است؛ نه نمونهٔ زمانی RF/baseband و نه ورودی معتبر DVB-S2 به‌خودی‌خود.
+            """.trimIndent()
+        } catch (e: Exception) {
+            lastSpatialFit = null
+            status.text = "بازسازی مکانی انجام نشد: ${e.message}"
+        }
+    }
+
+    private fun exportSpatialCsv(output: java.io.OutputStream): Int {
+        val fit = lastSpatialFit ?: error("نتیجهٔ بازسازی موجود نیست.")
+        output.bufferedWriter(Charsets.UTF_8).use { out ->
+            out.write("distance_m,reconstructed_field,i_spatial,q_spatial\\n")
+            for (n in fit.positionsMeters.indices) {
+                out.write(String.format(Locale.US, "%.9f,%.9g,%.9g,%.9g\\n",
+                    fit.positionsMeters[n], fit.reconstructedReal[n], fit.i[n], fit.q[n]))
+            }
+        }
+        return fit.positionsMeters.size
     }
 
     private fun requestGpsRecording() {
@@ -212,10 +293,21 @@ class MainActivity : Activity() {
             }
             return
         }
+        if (requestCode == exportSpatialCsv) {
+            try {
+                val output = contentResolver.openOutputStream(uri) ?: error("فایل مقصد باز نشد.")
+                val count = output.use { exportSpatialCsv(it) }
+                status.text = "خروجی موج مکانی ذخیره شد؛ تعداد نقاط: $count"
+            } catch (e: Exception) {
+                status.text = "خطا در ذخیرهٔ خروجی مکانی: ${e.message}"
+            }
+            return
+        }
         when (requestCode) {
             openIq -> selectedUri = uri
             openEnvironmentTemplate -> environmentTemplateUri = uri
             openFieldTemplate -> fieldTemplateUri = uri
+            openFieldCsv -> fieldCsvUri = uri
         }
         status.text = """
 فایل‌ها:
