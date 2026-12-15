@@ -54,6 +54,13 @@ class MainActivity : Activity() {
             text = "انتخاب فایل مشاهدهٔ مختلط I/Q"
             setOnClickListener { chooseFile(openIq) }
         }
+
+        val openSoftwareAdc = Button(this).apply {
+            text = "ورود به Software ADC و پردازشگر DVB-S2"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, SoftwareAdcActivity::class.java))
+            }
+        }
         val chooseEnvironment = Button(this).apply {
             text = "انتخاب الگوی مرجع محیط"
             setOnClickListener { chooseFile(openEnvironmentTemplate) }
@@ -173,6 +180,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        root.addView(openSoftwareAdc)
         root.addView(choose)
         root.addView(chooseEnvironment)
         root.addView(chooseField)
