@@ -5,10 +5,7 @@ import kotlin.math.sqrt
 
 /**
  * Describes the spatial dimensionality covered by GPS-tagged field observations.
- *
- * This is a geometry diagnostic only. It does not estimate a wave direction,
- * wavelength, amplitude, or phase. A straight track cannot uniquely determine
- * a 3-D propagation vector from spatial phase observations.
+ * Geometry diagnostic only: it does not estimate a wave direction or field.
  */
 data class SpatialTrackGeometryResult(
     val rank: Int,
@@ -53,39 +50,30 @@ object SpatialTrackGeometry {
             )
         }
 
-        // Modified Gram-Schmidt estimates the number of independent spatial
-        // directions covered by the centered trajectory.
+        // Orthogonalize the centered position vectors to find independent
+        // spatial directions represented by the actual trajectory.
         val basis = mutableListOf<DoubleArray>()
         val spans = mutableListOf<Double>()
-        for (axis in 0..2) {
-            val vector = DoubleArray(3) { axisIndex ->
-                centered.sumOf { it[axisIndex] * it[axis] }
-            }
-            // Use covariance eigenvectors would be more exact; these three
-            // deterministic orthogonalized coordinate projections provide a
-            // conservative rank diagnostic for practical route geometry.
-            var residual = vector.copyOf()
+        centered.forEach { point ->
+            val residual = point.copyOf()
             basis.forEach { q ->
                 val projection = dot(residual, q)
                 for (i in 0..2) residual[i] -= projection * q[i]
             }
             val length = norm(residual)
-            if (length > extent * extent * RELATIVE_RANK_THRESHOLD) {
-                val q = DoubleArray(3) { residual[it] / length }
-                basis.add(q)
-                spans.add(sqrt(length))
+            if (length > extent * RELATIVE_RANK_THRESHOLD) {
+                basis.add(DoubleArray(3) { residual[it] / length })
+                spans.add(length)
             }
         }
-        val rank = basis.size
+        val rank = basis.size.coerceAtMost(3)
         val interpretation = when (rank) {
             0 -> "پوشش مکانی قابل‌تشخیص نیست؛ جهت موج از این مسیر قابل تعیین نیست."
             1 -> "مسیر تقریباً خطی است؛ فقط مؤلفهٔ تغییر فاز در راستای مسیر قابل بررسی است. سمت و ارتفاع سه‌بعدی موج یکتا نیست."
-            2 -> "مسیر تقریباً صفحه‌ای است؛ اطلاعات دو راستای مستقل وجود دارد، اما مؤلفهٔ خارج از صفحه و علامت آن می‌تواند مبهم بماند."
+            2 -> "مسیر تقریباً صفحه‌ای است؛ دو راستای مستقل وجود دارد، اما مؤلفهٔ خارج از صفحه و علامت آن می‌تواند مبهم بماند."
             else -> "پوشش سه‌بعدی وجود دارد؛ تخمین جهت از نظر هندسی ممکن‌تر است، اما همچنان به دادهٔ میدان با کیفیت و نمونه‌برداری کافی نیاز دارد."
         }
-        return SpatialTrackGeometryResult(
-            rank, extent, spans, rank >= 3, interpretation
-        )
+        return SpatialTrackGeometryResult(rank, extent, spans, rank >= 3, interpretation)
     }
 
     private fun dot(a: DoubleArray, b: DoubleArray): Double =
