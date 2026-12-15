@@ -48,6 +48,12 @@ The branch includes `SpatialAmplitudeCsvRecorder`. A connected amplitude provide
 
 This recorder is a timestamped data writer, not a Ku-band sensor or RF detector. It does not calculate amplitude from GPS positions and does not create placeholder samples. The actual amplitude provider still has to supply measured amplitude samples before automatic capture can run end-to-end.
 
+### Spatial sampling feasibility diagnostics
+
+After fitting a GPS-tagged field dataset, the workflow reports the largest projected distance between consecutive observations, compares it with the spatial Nyquist limit `λ/2`, and compares the maximum available GPS horizontal-accuracy estimate with a conservative `λ/10` target. GPS accuracy is carried through the timestamp interpolation using the worse accuracy of the two bracketing fixes. If accuracy metadata is absent, the report says it is unknown rather than assuming it is good.
+
+These checks do not repair the measurements or prove reception. They flag when a mathematically computed fit is not physically trustworthy. For Ku-band wavelengths around 2.5 cm, the corresponding spatial sampling limit is about 1.25 cm and the λ/10 accuracy target is about 2.5 mm; ordinary phone/tablet GPS generally cannot provide that spatial resolution. A failed check means the fitted A/φ should not be interpreted as reliable Ku-field estimates.
+
 ### GPS-only route analysis (without field-value CSV)
 
 The guided workflow now has a separate **GPS-only route analysis** action. It computes the projected route coordinate and relative geometrical phase progression
