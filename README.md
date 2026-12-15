@@ -42,6 +42,12 @@ Spatial field measurements for the guided GPS workflow use:
 
 The spatial reconstruction fits a spatial sinusoid to the supplied measured field values. Its I/Q outputs are spatial model quadratures, not automatically time-domain DVB-S2 baseband samples. The bridge to the DVB-S2 pipeline accepts only genuinely time-ordered, uniformly sampled observations matching the configured sample rate; it does not interpolate GPS fixes or manufacture missing samples.
 
+### Automatic spatial-amplitude timestamp recording
+
+The branch includes `SpatialAmplitudeCsvRecorder`. A connected amplitude provider passes each scalar spatial-wave amplitude sample to `recordAmplitude(value)`; the recorder captures `SystemClock.elapsedRealtimeNanos()` at acceptance time and writes one row to `timestamp_nanos,field_value`. It enforces finite amplitude values and strictly increasing monotonic timestamps, and flushes each row. `SpatialAmplitudeSource` defines the adapter contract for a real provider.
+
+This recorder is a timestamped data writer, not a Ku-band sensor or RF detector. It does not calculate amplitude from GPS positions and does not create placeholder samples. The actual amplitude provider still has to supply measured amplitude samples before automatic capture can run end-to-end.
+
 ### GPS-coordinate plane-wave reconstruction
 
 The guided GPS workflow exposes a plane-wave spatial fit in a local east/north/up tangent frame. The user supplies wavelength, azimuth (clockwise from true north), and elevation (above the horizon). For each GPS point, the app forms a local position vector r and projects it onto the selected unit wave vector u:
