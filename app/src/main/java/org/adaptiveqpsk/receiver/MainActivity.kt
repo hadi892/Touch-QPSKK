@@ -56,6 +56,12 @@ class MainActivity : Activity() {
             setOnClickListener { chooseFile(openIq) }
         }
 
+        val openGpsWorkflow = Button(this).apply {
+            text = "اجرای چهار مرحله‌ای GPS تا پخش DVB-S2"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, GpsDvbS2WorkflowActivity::class.java))
+            }
+        }
         val openSoftwareAdc = Button(this).apply {
             text = "ورود به Software ADC و پردازشگر DVB-S2"
             setOnClickListener {
@@ -194,6 +200,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        root.addView(openGpsWorkflow)
         root.addView(openSoftwareAdc)
         root.addView(openCatalogue)
         root.addView(choose)
