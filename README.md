@@ -38,6 +38,13 @@ Measured I/Q input to the Software ADC uses:
 Spatial field measurements for the guided GPS workflow use:
 `timestamp_nanos,field_value`
 
+The DVB-S2 receiver workflow has a separate, strict temporal complex-baseband input:
+`timestamp_nanos,i,q`
+
+This file must contain at least 4096 measured complex samples. Each timestamp must identify the actual corresponding I/Q sample, be strictly increasing, and use one monotonic clock. The app calculates the sample rate from the timestamp intervals and rejects data with more than 1% maximum relative interval jitter. The configured sample rate must agree with the measured rate within 1%, and the measured sample rate must be at least twice the configured symbol rate. No samples are generated, interpolated, or upsampled to satisfy these checks.
+
+The spatial-model I/Q produced from GPS-tagged scalar field values is intentionally not accepted by the DVB-S2 decoder. It represents quadratures of a fitted spatial sinusoid, not a verified temporal baseband stream. Only the separate `timestamp_nanos,i,q` measurement file can enter the DVB-S2 processing chain.
+
 `timestamp_nanos` must be captured on the same tablet with Android `SystemClock.elapsedRealtimeNanos()`. GPS route fixes use `Location.elapsedRealtimeNanos`, which shares that monotonic clock. Do not use Unix/wall-clock milliseconds or timestamps from an unsynchronized external clock. The app brackets each measurement timestamp with the surrounding GPS fixes and linearly interpolates latitude, longitude (using the shortest longitude wrap), and altitude. Measurements outside the route time range or inside GPS gaps wider than 3 seconds are rejected. The original measurement timestamp is preserved in the resulting observation.
 
 The spatial reconstruction fits a spatial sinusoid to the supplied measured field values. Its I/Q outputs are spatial model quadratures, not automatically time-domain DVB-S2 baseband samples. The bridge to the DVB-S2 pipeline accepts only genuinely time-ordered, uniformly sampled observations matching the configured sample rate; it does not interpolate GPS fixes or manufacture missing samples.
@@ -100,10 +107,10 @@ A dedicated Android screen is available from the main screen. It enforces this o
 
 1. **GPS route capture** — records Android GPS fixes and elapsed-realtime timestamps.
 2. **Spatial wave and I/Q reconstruction** — joins independent field measurements to the captured route by monotonic `elapsedRealtimeNanos` timestamps and interpolates GPS position at each measurement time, fits the spatial sinusoid, and produces spatial I/Q. The measurement CSV schema is `timestamp_nanos,field_value`; timestamps must be captured with `SystemClock.elapsedRealtimeNanos()` on the same tablet. GPS positions are interpolated between bracketing fixes (maximum gap 3 seconds); exact timestamp equality is not required. GPS alone never supplies field amplitude or phase.
-3. **DVB-S2 receiver chain** — forwards the stage-2 I/Q to the existing receiver pipeline only if the timestamps are monotonic and uniformly spaced, the measured rate matches the configured sample rate, and the input length/rate constraints are met. No GPS interpolation, upsampling, or synthetic samples are performed.
+3. **DVB-S2 receiver chain** — accepts a separate measured temporal I/Q CSV (`timestamp_nanos,i,q`), not the spatial-model I/Q from stage 2. It validates sample count, monotonic timestamps, interval jitter, measured sample rate, and samples-per-symbol before processing.
 4. **MPEG-TS playback** — launches the existing Media3 player only when stage 3 has actually produced a transport stream.
 
-The ordinary Android GPS provider normally updates far below DVB-S2 baseband sampling rates. Consequently, the strict stage-3 rate checks will usually reject ordinary GPS-track-derived I/Q. This workflow correctly exposes that limitation instead of pretending GPS fixes are a high-rate RF/IF digitizer. A real independently measured field source and a sample stream meeting the receiver's timing/rate requirements are still necessary for live DVB-S2 reception.
+The ordinary Android GPS provider normally updates far below DVB-S2 baseband sampling rates. GPS-track-derived spatial model I/Q is therefore kept separate and cannot be passed to the DVB-S2 decoder. A real independently measured temporal complex-baseband stream meeting the receiver's timing/rate requirements is still necessary for DVB-S2 decoding and live reception.
 
 No tests or simulations were run as requested; a successful GitHub Actions build is the only build verification to report if the workflow completes.
 
