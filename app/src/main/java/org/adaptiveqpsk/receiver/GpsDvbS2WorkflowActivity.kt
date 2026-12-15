@@ -31,6 +31,8 @@ class GpsDvbS2WorkflowActivity : Activity() {
     private lateinit var wavelength: EditText
     private lateinit var waveAzimuth: EditText
     private lateinit var waveElevation: EditText
+    private lateinit var modelAmplitude: EditText
+    private lateinit var modelPhase: EditText
     private lateinit var sampleRate: EditText
     private lateinit var symbolRate: EditText
     private val route = mutableListOf<Location>()
@@ -38,6 +40,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
     private var matchedObservations: List<GpsFieldObservation>? = null
     private var spatialIq: FloatArray? = null
     private var spatialTimestamps: LongArray? = null
+    private var modelFieldValues: DoubleArray? = null
     private var measuredBasebandIq: MeasuredBasebandIq? = null
     private var transportStream: File? = null
     private val requestGps = 301
@@ -65,7 +68,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
             textSize = 22f
         })
         root.addView(TextView(this).apply {
-            text = "بخش GPS، مدل مکانی را از اندازه‌گیری واقعی میدان می‌سازد. ورودی رمزگشای DVB-S2 جداگانه، فایل I/Q زمانیِ اندازه‌گیری‌شده است؛ خروجی مکانی GPS به‌جای آن استفاده نمی‌شود."
+            text = "بخش GPS دو حالت دارد: بازسازی مدل‌محور موج مکانی از مسیر GPS با پارامترهای صریح، یا برازش دادهٔ مستقل میدان. خروجی مدل‌محور، اندازه‌گیری RF نیست و جای I/Q زمانی DVB-S2 را نمی‌گیرد."
             textSize = 16f
             setPadding(0, 12, 0, 18)
         })
@@ -100,7 +103,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
         })
 
         root.addView(TextView(this).apply {
-            text = "مرحله ۲ ـ اتصال اندازه‌گیری میدان به نقاط مسیر و استخراج I/Q مکانی"
+            text = "مرحله ۲ ـ بازسازی موج مکانی و تولید field_value از مسیر GPS"
             textSize = 19f
             setPadding(0, 18, 0, 0)
         })
@@ -131,8 +134,42 @@ class GpsDvbS2WorkflowActivity : Activity() {
         }
         root.addView(waveAzimuth)
         root.addView(waveElevation)
+        modelAmplitude = EditText(this).apply {
+            hint = "دامنهٔ فرضی مدل A (واحد نسبی)"
+            setText("1.0")
+            inputType = 8192
+        }
+        root.addView(modelAmplitude)
+        modelPhase = EditText(this).apply {
+            hint = "فاز مرجع فرضی φ (رادیان)"
+            setText("0.0")
+            inputType = 8192
+        }
+        root.addView(modelPhase)
         root.addView(TextView(this).apply {
-            text = "مدل: E(r)=D+a cos(k·r)+b sin(k·r). مختصات GPS به دستگاه محلی شرق-شمال-بالا تبدیل و روی بردار موج تصویر می‌شوند."
+            text = "مدل موج تخت: field_value[n]=A cos((2π/λ) u·(r[n]−r[0])+φ). دامنه و فاز مرجع، ورودی‌های فرضی مدل هستند؛ GPS فقط مختصات و زمان را فراهم می‌کند."
+            textSize = 14f
+        })
+        root.addView(Button(this).apply {
+            text = "بازسازی مدل‌محور از مسیر GPS و تولید field_value + I/Q"
+            setOnClickListener { synthesizeSpatialWaveFromGps() }
+        })
+        root.addView(Button(this).apply {
+            text = "ذخیرهٔ CSV مدل‌محور (timestamp_nanos,field_value)"
+            setOnClickListener {
+                if (modelFieldValues == null || spatialTimestamps == null) {
+                    toast("ابتدا بازسازی مدل‌محور مرحله ۲ را اجرا کن.")
+                } else {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_TITLE, "gps-model-field-stage2.csv")
+                    }, 305)
+                }
+            }
+        })
+        root.addView(TextView(this).apply {
+            text = "CSV اندازه‌گیری واقعی میدان، مسیر جداگانهٔ اختیاری برای برازش دادهٔ مستقل است؛ برای بازسازی مدل‌محور GPS لازم نیست."
             textSize = 14f
         })
         root.addView(Button(this).apply {
@@ -226,6 +263,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
             matchedObservations = null
             spatialIq = null
             spatialTimestamps = null
+            modelFieldValues = null
             transportStream?.delete()
             transportStream = null
             logger.start()
@@ -266,6 +304,20 @@ class GpsDvbS2WorkflowActivity : Activity() {
             } catch (e: Exception) {
                 status.text = "ذخیرهٔ مسیر GPS ناموفق بود: ${e.message}"
             }
+        } else if (requestCode == 305 && resultCode == RESULT_OK) {
+            try {
+                val uri = data?.data ?: error("مقصد ذخیره‌سازی انتخاب نشد.")
+                val times = spatialTimestamps ?: error("زمان‌های مدل موجود نیستند.")
+                val values = modelFieldValues ?: error("مقادیر field_value موجود نیستند.")
+                require(times.size == values.size)
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { out ->
+                    out.write("timestamp_nanos,field_value\n")
+                    for (i in times.indices) out.write("${times[i]},${String.format(Locale.US, "%.12g", values[i])}\n")
+                } ?: error("فایل مقصد باز نشد.")
+                status.text = "CSV مدل‌محور ذخیره شد؛ ${times.size} ردیف. مقادیر field_value از معادلهٔ موج و مختصات GPS محاسبه شده‌اند، نه از حسگر RF."
+            } catch (e: Exception) {
+                status.text = "ذخیرهٔ CSV مدل‌محور ناموفق بود: ${e.message}"
+            }
         } else if (requestCode == chooseMeasurements && resultCode == RESULT_OK) {
             measurementUri = data?.data
             status.text = "فایل انتخاب شد. timestamp_nanos باید در همان تبلت با ساعت یکنواخت SystemClock.elapsedRealtimeNanos() ثبت شده باشد؛ برنامه موقعیت GPS متناظر را بین دو نقطه درون‌یابی می‌کند."
@@ -292,6 +344,81 @@ class GpsDvbS2WorkflowActivity : Activity() {
         }
     }
 
+    /**
+     * Synthesizes a declared plane-wave spatial model at each GPS fix.
+     * field_value and spatial I/Q are model outputs, never RF measurements.
+     */
+    private fun synthesizeSpatialWaveFromGps() {
+        try {
+            logger.stop()
+            val fixes = synchronized(route) { route.map { Location(it) } }.sortedBy { it.elapsedRealtimeNanos }
+            require(fixes.size >= 2) { "برای بازسازی موج مکانی حداقل دو نقطهٔ GPS لازم است." }
+            require(fixes.all { it.elapsedRealtimeNanos > 0L }) { "زمان یکنواخت elapsedRealtimeNanos در بعضی نقاط GPS موجود نیست." }
+            require(fixes.zipWithNext().all { (a, b) -> b.elapsedRealtimeNanos > a.elapsedRealtimeNanos }) { "زمان نقاط GPS باید صعودی و بدون تکرار باشد." }
+            val lambda = wavelength.text.toString().toDouble()
+            val azimuth = Math.toRadians(waveAzimuth.text.toString().toDouble())
+            val elevation = Math.toRadians(waveElevation.text.toString().toDouble())
+            val amplitude = modelAmplitude.text.toString().toDouble()
+            val phase0 = modelPhase.text.toString().toDouble()
+            require(lambda.isFinite() && lambda > 0.0) { "طول موج باید مثبت باشد." }
+            require(azimuth.isFinite() && elevation.isFinite() && elevation in -Math.PI / 2.0..Math.PI / 2.0) { "سمت یا ارتفاع بردار موج نامعتبر است." }
+            require(amplitude.isFinite() && amplitude >= 0.0 && phase0.isFinite()) { "دامنه یا فاز مرجع مدل نامعتبر است." }
+            val origin = fixes.first()
+            val lat0 = Math.toRadians(origin.latitude)
+            val lon0 = Math.toRadians(origin.longitude)
+            val ue = kotlin.math.cos(elevation) * kotlin.math.sin(azimuth)
+            val un = kotlin.math.cos(elevation) * kotlin.math.cos(azimuth)
+            val uu = kotlin.math.sin(elevation)
+            val k = 2.0 * Math.PI / lambda
+            val earthRadius = 6371008.8
+            val times = LongArray(fixes.size)
+            val fields = DoubleArray(fixes.size)
+            val iq = FloatArray(fixes.size * 2)
+            fixes.forEachIndexed { index, p ->
+                val lat = Math.toRadians(p.latitude)
+                val rawLon = Math.toRadians(p.longitude) - lon0
+                val dLon = ((rawLon + Math.PI) % (2.0 * Math.PI) + 2.0 * Math.PI) % (2.0 * Math.PI) - Math.PI
+                val east = earthRadius * kotlin.math.cos(lat0) * dLon
+                val north = earthRadius * (lat - lat0)
+                val up = (if (p.hasAltitude()) p.altitude else 0.0) - (if (origin.hasAltitude()) origin.altitude else 0.0)
+                val theta = k * (east * ue + north * un + up * uu) + phase0
+                times[index] = p.elapsedRealtimeNanos
+                fields[index] = amplitude * kotlin.math.cos(theta)
+                iq[index * 2] = fields[index].toFloat()
+                iq[index * 2 + 1] = (amplitude * kotlin.math.sin(theta)).toFloat()
+            }
+            require(fields.all { it.isFinite() } && iq.all { it.isFinite() })
+            modelFieldValues = fields
+            spatialTimestamps = times
+            spatialIq = iq
+            matchedObservations = null
+            transportStream?.delete()
+            transportStream = null
+            status.text = """
+مرحله ۲ ـ بازسازی مدل‌محور کامل شد.
+نقاط GPS: ${fixes.size}
+timestamp_nanos: از Location.elapsedRealtimeNanos
+field_value: ${fields.size} مقدار محاسبه‌شده از مدل موج
+طول موج: ${"%.8g".format(Locale.US, lambda)} m
+فرکانس متناظر مدل: ${"%.6f".format(Locale.US, 299792458.0 / lambda / 1e9)} GHz
+سمت: ${"%.3f".format(Locale.US, Math.toDegrees(azimuth))} deg
+ارتفاع: ${"%.3f".format(Locale.US, Math.toDegrees(elevation))} deg
+دامنهٔ فرضی A: ${"%.8g".format(Locale.US, amplitude)}
+فاز مرجع فرضی φ: ${"%.8g".format(Locale.US, phase0)} rad
+تعداد زوج‌های I/Q مکانی: ${iq.size / 2}
+
+field_value[n] = A cos((2π/λ) u·(r[n]−r[0]) + φ)
+I[n] = A cos(θ[n]) ، Q[n] = A sin(θ[n])
+
+این داده‌ها مدل‌محور هستند؛ A و φ ورودی فرضی‌اند و GPS آن‌ها را اندازه‌گیری نکرده است. I/Q مکانی، نمونه‌برداری زمانی حامل Ku یا DVB-S2 نیست و به رمزگشای DVB-S2 ارسال نمی‌شود. برای رمزگشایی واقعی، I/Q زمانی مستقل لازم است.
+""".trimIndent()
+        } catch (e: Exception) {
+            modelFieldValues = null
+            spatialIq = null
+            spatialTimestamps = null
+            status.text = "بازسازی مدل‌محور مرحله ۲ انجام نشد: ${e.message}"
+        }
+    }
     /**
      * Measurement CSV schema: timestamp_nanos,field_value
      * timestamp_nanos must come from SystemClock.elapsedRealtimeNanos() on this tablet; GPS coordinates are interpolated between surrounding fixes at each measurement time.
