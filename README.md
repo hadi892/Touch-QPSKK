@@ -24,7 +24,7 @@ Android application for adaptive analysis of externally acquired complex I/Q rec
 
 The Android app also contains:
 - A CSV-based Software ADC stage for calibration and quantization of already measured I/Q samples. It is not an RF detector or hardware ADC.
-- GPS route logging and a spatial sinusoid least-squares fit for externally measured field values tagged with GPS position/time. GPS coordinates alone are not field measurements and cannot produce Ku-band samples.
+- GPS route logging and two explicitly separated spatial workflows: a model-driven plane-wave synthesizer that generates timestamped `field_value` and spatial I/Q from GPS geometry plus declared model parameters, and an optional least-squares fit for independent field observations. Model outputs are not RF measurements.
 - Satellite/transponder profile data models (configuration metadata only; no tuner control).
 - PAT/PMT service discovery from reconstructed 188-byte MPEG-TS packets.
 - DVB EIT parsing for schedule/event metadata and local persistence of discovered services and EPG entries.
@@ -43,7 +43,7 @@ The DVB-S2 receiver workflow has a separate, strict temporal complex-baseband in
 
 This file must contain at least 4096 measured complex samples. Each timestamp must identify the actual corresponding I/Q sample, be strictly increasing, and use one monotonic clock. The app calculates the sample rate from the timestamp intervals and rejects data with more than 1% maximum relative interval jitter. The configured sample rate must agree with the measured rate within 1%, and the measured sample rate must be at least twice the configured symbol rate. No samples are generated, interpolated, or upsampled to satisfy these checks.
 
-The spatial-model I/Q produced from GPS-tagged scalar field values is intentionally not accepted by the DVB-S2 decoder. It represents quadratures of a fitted spatial sinusoid, not a verified temporal baseband stream. Only the separate `timestamp_nanos,i,q` measurement file can enter the DVB-S2 processing chain.
+The spatial-model I/Q produced from GPS geometry (whether generated directly from declared model parameters or fitted to field observations) is intentionally not accepted by the DVB-S2 decoder. It represents spatial quadratures, not a verified temporal baseband stream. Only the separate `timestamp_nanos,i,q` measurement file can enter the DVB-S2 processing chain.
 
 `timestamp_nanos` must be captured on the same tablet with Android `SystemClock.elapsedRealtimeNanos()`. GPS route fixes use `Location.elapsedRealtimeNanos`, which shares that monotonic clock. Do not use Unix/wall-clock milliseconds or timestamps from an unsynchronized external clock. The app brackets each measurement timestamp with the surrounding GPS fixes and linearly interpolates latitude, longitude (using the shortest longitude wrap), and altitude. Measurements outside the route time range or inside GPS gaps wider than 3 seconds are rejected. The original measurement timestamp is preserved in the resulting observation.
 
@@ -61,15 +61,15 @@ After fitting a GPS-tagged field dataset, the workflow reports the largest proje
 
 These checks do not repair the measurements or prove reception. They flag when a mathematically computed fit is not physically trustworthy. For Ku-band wavelengths around 2.5 cm, the corresponding spatial sampling limit is about 1.25 cm and the λ/10 accuracy target is about 2.5 mm; ordinary phone/tablet GPS generally cannot provide that spatial resolution. A failed check means the fitted A/φ should not be interpreted as reliable Ku-field estimates.
 
-### GPS-only route analysis (without field-value CSV)
+### GPS model-driven spatial wave synthesis
 
-The guided workflow now has a separate **GPS-only route analysis** action. It computes the projected route coordinate and relative geometrical phase progression
+The guided workflow has a direct **GPS model-driven reconstruction** action; stage 2 does not require an external `field_value` CSV. It takes each recorded GPS fix and its monotonic `Location.elapsedRealtimeNanos`, converts positions to a local east/north/up frame relative to the first fix, and evaluates the declared plane-wave model:
 
-`s_n = u · (r_n - r_0)`, `theta_n = (2π/λ) s_n`
+`field_value[n] = A cos((2π/λ) u · (r[n] − r[0]) + φ)`
 
-from GPS positions and the explicitly supplied wavelength/plane-wave direction. This is a geometry/model result only. The output deliberately reports amplitude `A` and absolute phase `φ` as **not identifiable**, creates no field-value samples and creates no I/Q. Running this mode also clears any earlier I/Q result so route-only geometry cannot accidentally be sent to the DVB-S2 receiver.
+The model inputs are wavelength `λ`, azimuth, elevation, relative amplitude `A`, and reference phase `φ`. A and φ are explicit assumed model parameters, not quantities measured or inferred from GPS. The app creates one `timestamp_nanos,field_value` row per GPS fix and can export it as `gps-model-field-stage2.csv`. It also creates spatial quadratures `I[n]=A cos(θ[n])`, `Q[n]=A sin(θ[n])` in memory.
 
-A field-dependent observation is required to estimate `A` and `φ`. The existing measured-field CSV route remains the only workflow that performs the least-squares field fit and creates spatial model I/Q. A model-generated `field_value` would be circular input and is not treated as an independent estimate.
+These values are model-generated spatial samples. GPS does not detect or measure Ku electromagnetic fields, and this calculation does not establish that a Ku wave was present. The spatial I/Q is not temporal DVB-S2 baseband and is not forwarded to the DVB-S2 decoder. A separately acquired, time-uniform complex-baseband capture remains necessary for actual DVB-S2 demodulation and MPEG-TS recovery. The optional measured-field CSV fit and the GPS-only geometry diagnostic remain separate analysis paths.
 
 ### GPS-coordinate plane-wave reconstruction
 
