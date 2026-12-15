@@ -205,9 +205,9 @@ class GpsDvbS2WorkflowActivity : Activity() {
                 val uri = data?.data ?: error("مقصد ذخیره‌سازی انتخاب نشد.")
                 val points = synchronized(route) { route.map { Location(it) } }
                 contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { out ->
-                    out.write("latitude_deg,longitude_deg,altitude_m,accuracy_m,speed_mps,wall_time_ms,elapsed_realtime_ns\\n")
+                    out.write("latitude_deg,longitude_deg,altitude_m,accuracy_m,speed_mps,wall_time_ms,elapsed_realtime_ns\n")
                     points.forEach { p ->
-                        out.write(String.format(Locale.US, "%.8f,%.8f,%.3f,%.3f,%.3f,%d,%d\\n",
+                        out.write(String.format(Locale.US, "%.8f,%.8f,%.3f,%.3f,%.3f,%d,%d\n",
                             p.latitude, p.longitude,
                             if (p.hasAltitude()) p.altitude else Double.NaN,
                             if (p.hasAccuracy()) p.accuracy else Float.NaN,
