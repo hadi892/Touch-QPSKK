@@ -38,6 +38,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
     private var transportStream: File? = null
     private val requestGps = 301
     private val chooseMeasurements = 302
+    private val exportRouteRequest = 303
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +76,21 @@ class GpsDvbS2WorkflowActivity : Activity() {
                 logger.stop()
                 status.text = "خروجی مرحله ۱ آماده شد: ${route.size} نقطهٔ GPS."
                 toast("ثبت مسیر متوقف شد.")
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "ذخیرهٔ خروجی مرحله ۱ (مسیر GPS CSV)"
+            setOnClickListener {
+                logger.stop()
+                if (route.isEmpty()) {
+                    toast("هنوز نقطهٔ GPS ثبت نشده است.")
+                } else {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_TITLE, "gps-route-stage1.csv")
+                    }, exportRouteRequest)
+                }
             }
         })
 
@@ -184,7 +200,26 @@ class GpsDvbS2WorkflowActivity : Activity() {
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == chooseMeasurements && resultCode == RESULT_OK) {
+        if (requestCode == exportRouteRequest && resultCode == RESULT_OK) {
+            try {
+                val uri = data?.data ?: error("مقصد ذخیره‌سازی انتخاب نشد.")
+                val points = synchronized(route) { route.map { Location(it) } }
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { out ->
+                    out.write("latitude_deg,longitude_deg,altitude_m,accuracy_m,speed_mps,wall_time_ms,elapsed_realtime_ns\\n")
+                    points.forEach { p ->
+                        out.write(String.format(Locale.US, "%.8f,%.8f,%.3f,%.3f,%.3f,%d,%d\\n",
+                            p.latitude, p.longitude,
+                            if (p.hasAltitude()) p.altitude else Double.NaN,
+                            if (p.hasAccuracy()) p.accuracy else Float.NaN,
+                            if (p.hasSpeed()) p.speed else Float.NaN,
+                            p.time, p.elapsedRealtimeNanos))
+                    }
+                } ?: error("فایل مقصد باز نشد.")
+                status.text = "خروجی مسیر GPS ذخیره شد؛ تعداد نقاط: ${points.size}. ستون elapsed_realtime_ns مبنای تطبیق timestamp_nanos در مرحله ۲ است."
+            } catch (e: Exception) {
+                status.text = "ذخیرهٔ مسیر GPS ناموفق بود: ${e.message}"
+            }
+        } else if (requestCode == chooseMeasurements && resultCode == RESULT_OK) {
             measurementUri = data?.data
             status.text = "فایل اندازه‌گیری میدان انتخاب شد. برای مرحله ۲، timestamp_nanos باید با زمان نقاط مسیر GPS منطبق باشد."
         }
