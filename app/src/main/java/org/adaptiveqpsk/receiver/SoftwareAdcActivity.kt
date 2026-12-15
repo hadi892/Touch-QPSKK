@@ -13,6 +13,9 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 import java.util.Locale
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /** CSV-driven entry point for already measured two-channel I/Q observations. */
 class SoftwareAdcActivity : Activity() {
@@ -137,6 +140,13 @@ class SoftwareAdcActivity : Activity() {
                 }
             } else null
             val discovery = report.services
+            val foundServices = discovery?.services.orEmpty()
+            if (foundServices.isNotEmpty()) ChannelStore.saveServices(this, foundServices)
+            val foundEvents = EpgManager.parse(report.pipeline.transportStream)
+            if (foundEvents.isNotEmpty()) ChannelStore.saveEvents(this, foundEvents)
+            val savedEvents = ChannelStore.loadEvents(this)
+            val utcFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+                .withZone(ZoneOffset.UTC)
             status.text = """
 Software ADC انجام شد.
 تعداد نمونه‌های واقعی ورودی: ${observations.size}
@@ -157,6 +167,15 @@ BCH: ${report.pipeline.bchSuccess}
 ${discovery?.services?.joinToString("\n") { service ->
     "Service ${service.serviceId}, PMT PID=${service.pmtPid}, Video=${service.videoStreams.map { it.pid to it.codecLabel }}, Audio=${service.audioStreams.map { it.pid to it.codecLabel }}"
 } ?: "جریان معتبر برای شناسایی سرویس تولید نشد."}
+
+ذخیرهٔ دائمی کانال‌ها: ${ChannelStore.loadServices(this).size} سرویس
+رویدادهای EPG ذخیره‌شده: ${savedEvents.size}
+راهنمای برنامه (UTC):
+${savedEvents.take(12).joinToString("\n") { event ->
+    "${event.serviceId} | ${event.title.ifBlank { "بدون عنوان" }} | " +
+        "${event.startUtcEpochSeconds?.let { utcFormat.format(Instant.ofEpochSecond(it)) } ?: "زمان نامشخص"} | " +
+        "${event.durationSeconds / 60} دقیقه"
+}.ifBlank { "اطلاعات EIT/EPG در این جریان موجود نبود؛ اطلاعات قبلی حفظ شد." }}
 
 ${report.statusMessages.joinToString("\n")}
             """.trimIndent()
