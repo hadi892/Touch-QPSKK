@@ -83,7 +83,11 @@ object GpsTimestampMatcher {
             val altitude = altitude0 + alpha * (altitude1 - altitude0)
 
             matched += GpsFieldObservation(
-                latitude, longitude, measurement.fieldValue, t, altitude
+                latitude, longitude, measurement.fieldValue, t, altitude,
+                listOfNotNull(
+                    if (before.hasAccuracy()) before.accuracy.toDouble() else null,
+                    if (after.hasAccuracy()) after.accuracy.toDouble() else null
+                ).maxOrNull()
             )
         }
 
