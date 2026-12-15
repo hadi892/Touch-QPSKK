@@ -35,6 +35,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
     private lateinit var symbolRate: EditText
     private val route = mutableListOf<Location>()
     private var measurementUri: Uri? = null
+    private var matchedObservations: List<GpsFieldObservation>? = null
     private var spatialIq: FloatArray? = null
     private var spatialTimestamps: LongArray? = null
     private var transportStream: File? = null
@@ -137,6 +138,10 @@ class GpsDvbS2WorkflowActivity : Activity() {
             setOnClickListener { reconstructFromRoute() }
         })
         root.addView(Button(this).apply {
+            text = "تخمین خودکار طول موج و جهت در باند Ku"
+            setOnClickListener { estimateKuWaveFromMeasurements() }
+        })
+        root.addView(Button(this).apply {
             text = "تحلیل فقط مسیر GPS (بدون فایل field_value)"
             setOnClickListener { analyzeGpsRouteOnly() }
         })
@@ -199,6 +204,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
     private fun startGps() {
         try {
             synchronized(route) { route.clear() }
+            matchedObservations = null
             spatialIq = null
             spatialTimestamps = null
             transportStream?.delete()
@@ -275,6 +281,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
             }
             val match = GpsTimestampMatcher.match(fixes, measurements)
             val observations = match.observations
+            matchedObservations = observations
             require(observations.size >= 4) {
                 "کمتر از چهار اندازه‌گیری با نقاط GPS تطبیق یافت. خارج از بازهٔ مسیر: ${match.outsideRoute}؛ فاصلهٔ زیاد بین نقاط GPS: ${match.gpsGapTooLarge}. timestamp_nanos باید با SystemClock.elapsedRealtimeNanos() همین تبلت ثبت شده باشد."
             }
@@ -319,6 +326,39 @@ RMS خطای برازش: ${"%.7g".format(Locale.US, fit.residualRms)}
             spatialIq = null
             spatialTimestamps = null
             status.text = "مرحله ۲ انجام نشد: ${e.message}"
+        }
+    }
+
+    /**
+     * Estimates Ku wavelength and 3-D direction from the latest timestamp-matched
+     * real field observations. It reports a fit only; it does not create receiver I/Q.
+     */
+    private fun estimateKuWaveFromMeasurements() {
+        try {
+            val observations = matchedObservations
+                ?: error("ابتدا CSV میدان را با مسیر GPS تطبیق بده و مرحلهٔ ۲ را اجرا کن.")
+            val estimate = KuSpatialWaveEstimator.estimate(observations)
+            val frequency = 299792458.0 / estimate.wavelengthMeters
+            status.text = """
+تخمین خودکار مدل موج Ku انجام شد.
+تعداد اندازه‌گیری‌های واقعی: ${observations.size}
+تعداد حالت‌های بررسی‌شده: ${estimate.candidatesEvaluated}
+طول موج تخمینی: ${"%.6f".format(Locale.US, estimate.wavelengthMeters)} m
+فرکانس متناظر در فضای آزاد: ${"%.6f".format(Locale.US, frequency / 1e9)} GHz
+سمت تخمینی از شمال حقیقی: ${"%.1f".format(Locale.US, Math.toDegrees(estimate.azimuthRadians))} deg
+ارتفاع تخمینی: ${"%.1f".format(Locale.US, Math.toDegrees(estimate.elevationRadians))} deg
+دامنهٔ برازش: ${"%.7g".format(Locale.US, estimate.amplitude)}
+فاز برازش: ${"%.7g".format(Locale.US, estimate.phaseRadians)} rad
+RMS بهترین برازش: ${"%.7g".format(Locale.US, estimate.residualRms)}
+RMS جواب دوم: ${"%.7g".format(Locale.US, estimate.secondBestResidualRms)}
+فاصلهٔ نسبی جواب اول و دوم: ${"%.3f".format(Locale.US, estimate.relativeSeparation * 100.0)}%
+قرار داشتن جواب روی مرز بازه: ${if (estimate.atSearchBoundary) "بله" else "خیر"}
+وضعیت یکتایی تخمین: ${if (estimate.ambiguous) "مبهم؛ جواب قطعی نیست" else "در شبکهٔ جست‌وجو متمایزتر است، اما قطعیت فیزیکی ندارد"}
+
+این تخمین با کمینه‌کردن خطای مدل سینوسی روی اندازه‌گیری‌های واقعی انجام شده است. این خروجی به‌تنهایی دریافت موج Ku را اثبات نمی‌کند و به کالیبراسیون سنجش میدان، دقت مختصات و نمونه‌برداری مکانی وابسته است. I/Q این مرحله به زنجیرهٔ DVB-S2 تحویل داده نمی‌شود.
+""".trimIndent()
+        } catch (e: Exception) {
+            status.text = "تخمین خودکار Ku انجام نشد: ${e.message}"
         }
     }
 
