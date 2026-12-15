@@ -136,6 +136,10 @@ class GpsDvbS2WorkflowActivity : Activity() {
             text = "اجرای بازسازی موج و تولید I/Q"
             setOnClickListener { reconstructFromRoute() }
         })
+        root.addView(Button(this).apply {
+            text = "تحلیل فقط مسیر GPS (بدون فایل field_value)"
+            setOnClickListener { analyzeGpsRouteOnly() }
+        })
 
         root.addView(TextView(this).apply {
             text = "مرحله ۳ ـ زنجیرهٔ گیرندهٔ DVB-S2"
@@ -303,6 +307,50 @@ RMS خطای برازش: ${"%.7g".format(Locale.US, fit.residualRms)}
             spatialIq = null
             spatialTimestamps = null
             status.text = "مرحله ۲ انجام نشد: ${e.message}"
+        }
+    }
+
+    /**
+     * GPS-only mode reports geometric phase progression for a supplied wave
+     * model. It must not manufacture field values, amplitude, absolute phase,
+     * or I/Q from coordinates.
+     */
+    private fun analyzeGpsRouteOnly() {
+        try {
+            logger.stop()
+            val fixes = synchronized(route) { route.map { Location(it) } }
+            require(fixes.size >= 2) { "برای تحلیل مسیر حداقل دو نقطهٔ GPS لازم است." }
+            val result = GpsRouteOnlyEstimator.analyze(
+                fixes,
+                wavelength.text.toString().toDouble(),
+                Math.toRadians(waveAzimuth.text.toString().toDouble()),
+                Math.toRadians(waveElevation.text.toString().toDouble())
+            )
+            // Invalidate any previous measured-I/Q result so route-only output
+            // cannot accidentally be forwarded as a received signal.
+            spatialIq = null
+            spatialTimestamps = null
+            transportStream?.delete()
+            transportStream = null
+            val minS = result.projectedPositionsMeters.minOrNull()!!
+            val maxS = result.projectedPositionsMeters.maxOrNull()!!
+            val phaseSpan = result.relativePhaseRadians.maxOrNull()!! -
+                result.relativePhaseRadians.minOrNull()!!
+            status.text = """
+تحلیل هندسی مسیر GPS انجام شد.
+تعداد نقاط GPS: ${fixes.size}
+طول موج واردشده به مدل: ${"%.6g".format(Locale.US, result.wavelengthMeters)} m
+جابجایی تصویرشده روی بردار موج: ${"%.6g".format(Locale.US, maxS - minS)} m
+گسترهٔ پیشروی فاز هندسی: ${"%.6g".format(Locale.US, phaseSpan)} rad
+
+دامنهٔ واقعی A: قابل تخمین نیست (فاقد مشاهدهٔ میدان).
+فاز مطلق φ: قابل تخمین نیست (فاقد مشاهدهٔ میدان).
+I/Q دریافتی: تولید نشد.
+
+این خروجی فقط θ_n = (2π/λ)(u·(r_n-r_0)) را از مسیر GPS و پارامترهای مدل محاسبه می‌کند. این فاز نسبیِ هندسی، فاز اندازه‌گیری‌شدهٔ موج Ku نیست. برای تخمین A و φ باید دست‌کم یک مشاهدهٔ مستقل وابسته به میدان وجود داشته باشد؛ مختصات GPS به‌تنهایی چنین اطلاعاتی ندارند.
+""".trimIndent()
+        } catch (e: Exception) {
+            status.text = "تحلیل مسیر GPS انجام نشد: ${e.message}"
         }
     }
 
