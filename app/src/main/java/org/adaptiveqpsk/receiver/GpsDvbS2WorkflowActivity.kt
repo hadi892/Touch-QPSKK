@@ -1,0 +1,297 @@
+package org.adaptiveqpsk.receiver
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.io.File
+import java.util.Locale
+
+/**
+ * Guided four-stage flow:
+ * GPS route -> field/GPS join + spatial I/Q -> DVB-S2 receiver -> MPEG-TS player.
+ *
+ * GPS is position/time metadata. The user must provide independently measured
+ * field values timestamped against the captured route. No field or I/Q samples
+ * are fabricated from GPS.
+ */
+class GpsDvbS2WorkflowActivity : Activity() {
+    private lateinit var logger: GpsTrackLogger
+    private lateinit var status: TextView
+    private lateinit var wavelength: EditText
+    private lateinit var sampleRate: EditText
+    private lateinit var symbolRate: EditText
+    private val route = mutableListOf<Location>()
+    private var measurementUri: Uri? = null
+    private var spatialIq: FloatArray? = null
+    private var transportStream: File? = null
+    private val requestGps = 301
+    private val chooseMeasurements = 302
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        logger = GpsTrackLogger(this) { fix ->
+            synchronized(route) { route.add(Location(fix)) }
+            status.post {
+                status.text = "مرحله ۱: ثبت مسیر GPS فعال است.\nنقاط ثبت‌شده: ${route.size}\nآخرین دقت GPS: ${if (fix.hasAccuracy()) "%.1f m".format(Locale.US, fix.accuracy) else "نامشخص"}"
+            }
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(24, 24, 24, 24)
+        }
+        root.addView(TextView(this).apply {
+            text = "گیرندهٔ مرحله‌ای GPS → DVB-S2 → MPEG-TS"
+            textSize = 22f
+        })
+        root.addView(TextView(this).apply {
+            text = "هر مرحله فقط از خروجی مرحلهٔ قبلی استفاده می‌کند. GPS موقعیت و زمان را ثبت می‌کند؛ مقدار میدان باید جداگانه و واقعی اندازه‌گیری شود."
+            textSize = 16f
+            setPadding(0, 12, 0, 18)
+        })
+
+        root.addView(TextView(this).apply { text = "مرحله ۱ ـ ثبت مسیر GPS"; textSize = 19f })
+        root.addView(Button(this).apply {
+            text = "شروع ثبت مسیر GPS"
+            setOnClickListener { requestGpsStart() }
+        })
+        root.addView(Button(this).apply {
+            text = "توقف ثبت و تثبیت خروجی مسیر"
+            setOnClickListener {
+                logger.stop()
+                status.text = "خروجی مرحله ۱ آماده شد: ${route.size} نقطهٔ GPS."
+                toast("ثبت مسیر متوقف شد.")
+            }
+        })
+
+        root.addView(TextView(this).apply {
+            text = "مرحله ۲ ـ اتصال اندازه‌گیری میدان به نقاط مسیر و استخراج I/Q مکانی"
+            textSize = 19f
+            setPadding(0, 18, 0, 0)
+        })
+        root.addView(Button(this).apply {
+            text = "انتخاب CSV اندازه‌گیری واقعی میدان"
+            setOnClickListener {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/*"
+                }, chooseMeasurements)
+            }
+        })
+        wavelength = EditText(this).apply {
+            hint = "طول موج مکانی مدل (متر)"
+            setText("0.025")
+            inputType = 8192
+        }
+        root.addView(wavelength)
+        root.addView(Button(this).apply {
+            text = "اجرای بازسازی موج و تولید I/Q"
+            setOnClickListener { reconstructFromRoute() }
+        })
+
+        root.addView(TextView(this).apply {
+            text = "مرحله ۳ ـ زنجیرهٔ گیرندهٔ DVB-S2"
+            textSize = 19f
+            setPadding(0, 18, 0, 0)
+        })
+        sampleRate = EditText(this).apply {
+            hint = "نرخ نمونه‌برداری واقعی (Hz)"
+            setText("2000000")
+            inputType = 8192
+        }
+        symbolRate = EditText(this).apply {
+            hint = "نرخ نماد (symbol/s)"
+            setText("1000000")
+            inputType = 8192
+        }
+        root.addView(sampleRate)
+        root.addView(symbolRate)
+        root.addView(Button(this).apply {
+            text = "تحویل I/Q مرحله ۲ به زنجیرهٔ DVB-S2"
+            setOnClickListener { runReceiver() }
+        })
+
+        root.addView(TextView(this).apply {
+            text = "مرحله ۴ ـ پخش MPEG-TS"
+            textSize = 19f
+            setPadding(0, 18, 0, 0)
+        })
+        root.addView(Button(this).apply {
+            text = "پخش MPEG-TS استخراج‌شده"
+            setOnClickListener {
+                val file = transportStream
+                if (file == null || !file.exists() || file.length() < 188L) {
+                    toast("خروجی معتبر MPEG-TS از مرحلهٔ ۳ موجود نیست.")
+                } else {
+                    startActivity(Intent(this@GpsDvbS2WorkflowActivity, TsPlayerActivity::class.java)
+                        .putExtra("ts_path", file.absolutePath))
+                }
+            }
+        })
+        status = TextView(this).apply {
+            textSize = 16f
+            setTextIsSelectable(true)
+            setPadding(0, 20, 0, 0)
+            text = "مرحله ۱ هنوز شروع نشده است."
+        }
+        root.addView(status)
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun requestGpsStart() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), requestGps)
+        } else startGps()
+    }
+
+    private fun startGps() {
+        try {
+            synchronized(route) { route.clear() }
+            spatialIq = null
+            transportStream?.delete()
+            transportStream = null
+            logger.start()
+            status.text = "مرحله ۱: ثبت GPS شروع شد؛ منتظر موقعیت معتبر هستیم."
+        } catch (e: Exception) {
+            status.text = "شروع ثبت GPS ناموفق بود: ${e.message}"
+        }
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == requestGps) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startGps()
+            else status.text = "مجوز GPS داده نشد."
+        }
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == chooseMeasurements && resultCode == RESULT_OK) {
+            measurementUri = data?.data
+            status.text = "فایل اندازه‌گیری میدان انتخاب شد. برای مرحله ۲، timestamp_nanos باید با زمان نقاط مسیر GPS منطبق باشد."
+        }
+    }
+
+    /**
+     * Measurement CSV schema: timestamp_nanos,field_value
+     * Each timestamp must exactly match a captured GPS fix's elapsedRealtimeNanos.
+     */
+    private fun reconstructFromRoute() {
+        try {
+            logger.stop()
+            val fixes = synchronized(route) { route.map { Location(it) } }
+            require(fixes.size >= 4) { "مسیر GPS باید حداقل چهار نقطه داشته باشد." }
+            val uri = measurementUri ?: error("ابتدا CSV اندازه‌گیری واقعی میدان را انتخاب کن.")
+            val rows = contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                val lines = reader.readLines().filter { it.isNotBlank() }
+                require(lines.size >= 5) { "CSV باید سرستون و حداقل چهار اندازه‌گیری داشته باشد." }
+                val header = lines.first().removePrefix("\uFEFF").split(',').map { it.trim() }
+                val t = header.indexOf("timestamp_nanos")
+                val v = header.indexOf("field_value")
+                require(t >= 0 && v >= 0) { "ستون‌های الزامی timestamp_nanos و field_value موجود نیستند." }
+                lines.drop(1).map { line ->
+                    val cells = line.split(',').map { it.trim() }
+                    require(cells.size == header.size)
+                    cells[t].toLong() to (cells[v].toDoubleOrNull() ?: error("مقدار میدان نامعتبر است."))
+                }
+            } ?: error("CSV باز نشد.")
+            val measuredByTime = rows.toMap()
+            val observations = fixes.mapNotNull { fix ->
+                val field = measuredByTime[fix.elapsedRealtimeNanos] ?: return@mapNotNull null
+                GpsFieldObservation(fix.latitude, fix.longitude, field, fix.elapsedRealtimeNanos)
+            }
+            require(observations.size >= 4) {
+                "کمتر از چهار اندازه‌گیری میدان با timestamp دقیق نقاط مسیر GPS تطبیق داشت."
+            }
+            val fit = GpsSpatialWaveReconstructor.reconstruct(observations, wavelength.text.toString().toDouble())
+            spatialIq = fit.toFloatIq()
+            status.text = """
+مرحله ۲ کامل شد؛ خروجی I/Q مکانی تولید شد.
+نقاط GPS ثبت‌شده: ${fixes.size}
+نقاط دارای اندازه‌گیری میدان منطبق: ${observations.size}
+طول مسیر برازش: ${"%.4f".format(Locale.US, fit.positionsMeters.last())} m
+دامنه: ${"%.7g".format(Locale.US, fit.amplitude)}
+فاز: ${"%.7g".format(Locale.US, fit.phaseRadians)} rad
+RMS خطای برازش: ${"%.7g".format(Locale.US, fit.residualRms)}
+تعداد زوج‌های I/Q: ${fit.i.size}
+
+خروجی مرحله ۲ اکنون در حافظهٔ برنامه است و ورودی مرحله ۳ خواهد بود.
+""".trimIndent()
+        } catch (e: Exception) {
+            spatialIq = null
+            status.text = "مرحله ۲ انجام نشد: ${e.message}"
+        }
+    }
+
+    private fun runReceiver() {
+        try {
+            val iq = spatialIq ?: error("ابتدا مرحله ۲ را کامل کن؛ I/Q مکانی موجود نیست.")
+            val rate = sampleRate.text.toString().toDouble()
+            val symbols = symbolRate.text.toString().toDouble()
+            val observations = synchronized(route) { route.map { Location(it) } }
+            val timestamps = observations.map { it.elapsedRealtimeNanos }
+            require(timestamps.size == iq.size / 2) {
+                "تعداد نقاط مسیر با تعداد نمونه‌های I/Q یکسان نیست؛ ورودی مرحله ۲ ناقص است."
+            }
+            require(iq.size >= 8192) { "برای زنجیرهٔ گیرنده حداقل ۴۰۹۶ زوج I/Q لازم است." }
+            require(rate > 0.0 && symbols > 0.0 && rate / symbols >= 2.0) {
+                "نرخ نمونه‌برداری باید حداقل دو برابر نرخ نماد باشد."
+            }
+            val intervals = timestamps.zipWithNext { a, b -> (b - a) * 1e-9 }
+            require(intervals.isNotEmpty() && intervals.all { it > 0.0 })
+            val mean = intervals.average()
+            val jitter = intervals.maxOf { kotlin.math.abs(it - mean) / mean }
+            require(jitter <= 0.01) { "نمونه‌های GPS از نظر زمانی یکنواخت نیستند؛ داده‌ها به نرخ DVB-S2 تبدیل یا جعل نمی‌شوند." }
+            val measuredRate = 1.0 / mean
+            require(kotlin.math.abs(measuredRate - rate) / rate <= 0.01) {
+                "نرخ واقعی نقاط GPS (${"%.4f".format(Locale.US, measuredRate)} Hz) با نرخ ورودی تنظیم‌شده تطبیق ندارد."
+            }
+
+            val report = ReceiverController.processMeasuredIq(iq, measuredRate, symbols)
+            val ts = report.pipeline.transportStream
+            require(ts.size >= 188 && ts.size % 188 == 0) {
+                "زنجیرهٔ DVB-S2 جریان MPEG-TS معتبر استخراج نکرد. وضعیت: ${report.stage}"
+            }
+            transportStream = File(cacheDir, "gps-workflow-recovered.ts").apply { writeBytes(ts) }
+            status.text = """
+مرحله ۳ کامل شد.
+نمونه‌های I/Q: ${report.pipeline.inputSamples / 2}
+نرخ واقعی: ${"%.4f".format(Locale.US, measuredRate)} Hz
+PLHEADER: ${report.pipeline.plHeaderOffset}
+MODCOD: ${report.pipeline.plsInfo?.modcod ?: "تأیید نشد"}
+LDPC: ${report.pipeline.ldpcSuccess}
+BCH: ${report.pipeline.bchSuccess}
+بسته‌های TS: ${report.pipeline.tsPackets}
+حجم MPEG-TS: ${ts.size} بایت
+
+خروجی مرحله ۳ به مرحله ۴ تحویل داده شد.
+""".trimIndent()
+        } catch (e: Exception) {
+            transportStream = null
+            status.text = "مرحله ۳ انجام نشد: ${e.message}"
+        }
+    }
+
+    override fun onDestroy() {
+        if (::logger.isInitialized) logger.stop()
+        super.onDestroy()
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+}
