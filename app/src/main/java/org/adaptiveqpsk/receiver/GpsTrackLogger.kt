@@ -7,6 +7,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import java.io.File
+import java.io.OutputStream
 import java.util.Locale
 
 /**
@@ -58,11 +59,13 @@ class GpsTrackLogger(
 
     fun count(): Int = synchronized(fixes) { fixes.size }
 
-    fun exportCsv(destination: File): Int {
+    fun exportCsv(destination: File): Int = destination.outputStream().use { exportCsv(it) }
+
+    fun exportCsv(output: OutputStream): Int {
         stop()
         val snapshot = synchronized(fixes) { fixes.map { Location(it) } }
         require(snapshot.isNotEmpty()) { "هنوز هیچ نقطهٔ GPS ثبت نشده است." }
-        destination.bufferedWriter(Charsets.UTF_8).use { out ->
+        output.bufferedWriter(Charsets.UTF_8).use { out ->
             out.write("latitude_deg,longitude_deg,altitude_m,accuracy_m,speed_mps,wall_time_ms,elapsed_realtime_ns\n")
             snapshot.forEach { p ->
                 out.write(
