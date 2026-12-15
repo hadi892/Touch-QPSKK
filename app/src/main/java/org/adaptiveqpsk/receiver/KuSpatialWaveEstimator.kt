@@ -111,11 +111,13 @@ object KuSpatialWaveEstimator {
                 angularDistance(candidate.az, best.az) > azimuthStep * 1.5 ||
                 abs(candidate.el - best.el) > azimuthStep * 1.5
         }
+        // If no independent parameter basin exists, uniqueness cannot be
+        // established. Do not report a fictitious 100% separation.
         val second = secondCandidate?.fit?.rms ?: Double.POSITIVE_INFINITY
-        val separation = if (best.fit.rms <= 1e-15) {
+        val separation = if (secondCandidate == null) {
+            0.0
+        } else if (best.fit.rms <= 1e-15) {
             if (second > 1e-15) 1.0 else 0.0
-        } else if (second.isInfinite()) {
-            1.0
         } else {
             ((second - best.fit.rms) / best.fit.rms).coerceAtLeast(0.0)
         }
