@@ -24,6 +24,12 @@ data class KuSpatialEstimate(
     val relativeSeparation: Double,
     val atSearchBoundary: Boolean,
     val candidatesEvaluated: Int,
+    val wavelengthGridHalfStepMeters: Double,
+    val angleGridHalfStepRadians: Double,
+    val maxGpsHorizontalAccuracyMeters: Double?,
+    val gpsInducedPhaseUncertaintyRadians: Double?,
+    val fieldStandardDeviation: Double,
+    val normalizedResidualRms: Double?,
     val bestFit: SpatialWaveIqResult
 ) {
     val ambiguous: Boolean
@@ -119,11 +125,22 @@ object KuSpatialWaveEstimator {
         val reconstructed = GpsSpatialWaveReconstructor.reconstruct(
             observations, best.lambda, best.az, best.el
         )
+        val maxGpsAccuracy = observations.mapNotNull { it.horizontalAccuracyMeters }.maxOrNull()
+        val gpsPhaseUncertainty = maxGpsAccuracy?.let {
+            2.0 * Math.PI * it / best.lambda
+        }
+        val fieldMean = observations.map { it.fieldValue }.average()
+        val fieldVariance = observations.map { (it.fieldValue - fieldMean).pow(2) }.average()
+        val fieldStd = sqrt(fieldVariance)
+        val normalizedResidual = if (fieldStd > 1e-15) best.fit.rms / fieldStd else null
         return KuSpatialEstimate(
             best.lambda, best.az, best.el,
             best.fit.dc, best.fit.a, best.fit.b,
             hypot(best.fit.a, best.fit.b), atan2(best.fit.b, best.fit.a),
-            best.fit.rms, second, separation, boundary, evaluated, reconstructed
+            best.fit.rms, second, separation, boundary, evaluated,
+            wavelengthStepMeters / 2.0, angleStep / 2.0,
+            maxGpsAccuracy, gpsPhaseUncertainty, fieldStd, normalizedResidual,
+            reconstructed
         )
     }
 
