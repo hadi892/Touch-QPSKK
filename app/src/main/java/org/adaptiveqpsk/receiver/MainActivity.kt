@@ -61,6 +61,12 @@ class MainActivity : Activity() {
                 startActivity(Intent(this@MainActivity, SoftwareAdcActivity::class.java))
             }
         }
+        val openCatalogue = Button(this).apply {
+            text = "نمایش کانال‌های ذخیره‌شده و EPG"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, ChannelCatalogueActivity::class.java))
+            }
+        }
         val chooseEnvironment = Button(this).apply {
             text = "انتخاب الگوی مرجع محیط"
             setOnClickListener { chooseFile(openEnvironmentTemplate) }
@@ -181,6 +187,7 @@ class MainActivity : Activity() {
             }
         }
         root.addView(openSoftwareAdc)
+        root.addView(openCatalogue)
         root.addView(choose)
         root.addView(chooseEnvironment)
         root.addView(chooseField)
