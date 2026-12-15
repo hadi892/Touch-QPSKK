@@ -230,9 +230,9 @@ I/Q مکانی برای ${fit.i.size} نقطه محاسبه شد.
     private fun exportSpatialCsv(output: java.io.OutputStream): Int {
         val fit = lastSpatialFit ?: error("نتیجهٔ بازسازی موجود نیست.")
         output.bufferedWriter(Charsets.UTF_8).use { out ->
-            out.write("distance_m,reconstructed_field,i_spatial,q_spatial\\n")
+            out.write("distance_m,reconstructed_field,i_spatial,q_spatial\n")
             for (n in fit.positionsMeters.indices) {
-                out.write(String.format(Locale.US, "%.9f,%.9g,%.9g,%.9g\\n",
+                out.write(String.format(Locale.US, "%.9f,%.9g,%.9g,%.9g\n",
                     fit.positionsMeters[n], fit.reconstructedReal[n], fit.i[n], fit.q[n]))
             }
         }
