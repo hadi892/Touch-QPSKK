@@ -48,6 +48,16 @@ The branch includes `SpatialAmplitudeCsvRecorder`. A connected amplitude provide
 
 This recorder is a timestamped data writer, not a Ku-band sensor or RF detector. It does not calculate amplitude from GPS positions and does not create placeholder samples. The actual amplitude provider still has to supply measured amplitude samples before automatic capture can run end-to-end.
 
+### GPS-only route analysis (without field-value CSV)
+
+The guided workflow now has a separate **GPS-only route analysis** action. It computes the projected route coordinate and relative geometrical phase progression
+
+`s_n = u · (r_n - r_0)`, `theta_n = (2π/λ) s_n`
+
+from GPS positions and the explicitly supplied wavelength/plane-wave direction. This is a geometry/model result only. The output deliberately reports amplitude `A` and absolute phase `φ` as **not identifiable**, creates no field-value samples and creates no I/Q. Running this mode also clears any earlier I/Q result so route-only geometry cannot accidentally be sent to the DVB-S2 receiver.
+
+A field-dependent observation is required to estimate `A` and `φ`. The existing measured-field CSV route remains the only workflow that performs the least-squares field fit and creates spatial model I/Q. A model-generated `field_value` would be circular input and is not treated as an independent estimate.
+
 ### GPS-coordinate plane-wave reconstruction
 
 The guided GPS workflow exposes a plane-wave spatial fit in a local east/north/up tangent frame. The user supplies wavelength, azimuth (clockwise from true north), and elevation (above the horizon). For each GPS point, the app forms a local position vector r and projects it onto the selected unit wave vector u:
