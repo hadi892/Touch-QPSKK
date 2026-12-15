@@ -54,3 +54,17 @@ The implementation is a research receiver for recorded I/Q data. It does not syn
 
 ## Build
 GitHub Actions builds a debug APK on pushes to `touch-qpsk-project-fix` and on manual dispatch.
+
+
+## Guided GPS-to-DVB-S2 four-stage workflow
+
+A dedicated Android screen is available from the main screen. It enforces this order:
+
+1. **GPS route capture** — records Android GPS fixes and elapsed-realtime timestamps.
+2. **Spatial wave and I/Q reconstruction** — joins independent field measurements to the captured route by exact `timestamp_nanos`, fits the spatial sinusoid, and produces spatial I/Q. The measurement CSV schema is `timestamp_nanos,field_value`; timestamps must match the captured route fixes. GPS alone never supplies field amplitude or phase.
+3. **DVB-S2 receiver chain** — forwards the stage-2 I/Q to the existing receiver pipeline only if the timestamps are monotonic and uniformly spaced, the measured rate matches the configured sample rate, and the input length/rate constraints are met. No GPS interpolation, upsampling, or synthetic samples are performed.
+4. **MPEG-TS playback** — launches the existing Media3 player only when stage 3 has actually produced a transport stream.
+
+The ordinary Android GPS provider normally updates far below DVB-S2 baseband sampling rates. Consequently, the strict stage-3 rate checks will usually reject ordinary GPS-track-derived I/Q. This workflow correctly exposes that limitation instead of pretending GPS fixes are a high-rate RF/IF digitizer. A real independently measured field source and a sample stream meeting the receiver's timing/rate requirements are still necessary for live DVB-S2 reception.
+
+No tests or simulations were run as requested; a successful GitHub Actions build is the only build verification to report if the workflow completes.
