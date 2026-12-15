@@ -239,13 +239,13 @@ class GpsDvbS2WorkflowActivity : Activity() {
             }
         } else if (requestCode == chooseMeasurements && resultCode == RESULT_OK) {
             measurementUri = data?.data
-            status.text = "فایل اندازه‌گیری میدان انتخاب شد. برای مرحله ۲، timestamp_nanos باید با زمان نقاط مسیر GPS منطبق باشد."
+            status.text = "فایل انتخاب شد. timestamp_nanos باید در همان تبلت با ساعت یکنواخت SystemClock.elapsedRealtimeNanos() ثبت شده باشد؛ برنامه موقعیت GPS متناظر را بین دو نقطه درون‌یابی می‌کند."
         }
     }
 
     /**
      * Measurement CSV schema: timestamp_nanos,field_value
-     * Each timestamp must exactly match a captured GPS fix's elapsedRealtimeNanos.
+     * timestamp_nanos must come from SystemClock.elapsedRealtimeNanos() on this tablet; GPS coordinates are interpolated between surrounding fixes at each measurement time.
      */
     private fun reconstructFromRoute() {
         try {
@@ -266,13 +266,13 @@ class GpsDvbS2WorkflowActivity : Activity() {
                     cells[t].toLong() to (cells[v].toDoubleOrNull() ?: error("مقدار میدان نامعتبر است."))
                 }
             } ?: error("CSV باز نشد.")
-            val measuredByTime = rows.toMap()
-            val observations = fixes.mapNotNull { fix ->
-                val field = measuredByTime[fix.elapsedRealtimeNanos] ?: return@mapNotNull null
-                GpsFieldObservation(fix.latitude, fix.longitude, field, fix.elapsedRealtimeNanos, if (fix.hasAltitude()) fix.altitude else 0.0)
+            val measurements = rows.map { (timestamp, value) ->
+                TimedFieldMeasurement(timestamp, value)
             }
+            val match = GpsTimestampMatcher.match(fixes, measurements)
+            val observations = match.observations
             require(observations.size >= 4) {
-                "کمتر از چهار اندازه‌گیری میدان با timestamp دقیق نقاط مسیر GPS تطبیق داشت."
+                "کمتر از چهار اندازه‌گیری با نقاط GPS تطبیق یافت. خارج از بازهٔ مسیر: ${match.outsideRoute}؛ فاصلهٔ زیاد بین نقاط GPS: ${match.gpsGapTooLarge}. timestamp_nanos باید با SystemClock.elapsedRealtimeNanos() همین تبلت ثبت شده باشد."
             }
             val azimuth = Math.toRadians(waveAzimuth.text.toString().toDouble())
             val elevation = Math.toRadians(waveElevation.text.toString().toDouble())
@@ -284,7 +284,11 @@ class GpsDvbS2WorkflowActivity : Activity() {
             status.text = """
 مرحله ۲ کامل شد؛ خروجی I/Q مکانی تولید شد.
 نقاط GPS ثبت‌شده: ${fixes.size}
-نقاط دارای اندازه‌گیری میدان منطبق: ${observations.size}
+اندازه‌گیری‌های میدان: ${measurements.size}
+اندازه‌گیری‌های منطبق با GPS (درون‌یابی‌شده): ${observations.size}
+اندازه‌گیری خارج از بازهٔ مسیر: ${match.outsideRoute}
+اندازه‌گیری در بازهٔ شکاف بزرگ GPS: ${match.gpsGapTooLarge}
+حداکثر فاصلهٔ مجاز دو نقطهٔ GPS: 3.0 s
 طول مسیر برازش: ${"%.4f".format(Locale.US, fit.positionsMeters.last())} m
 دامنه: ${"%.7g".format(Locale.US, fit.amplitude)}
 سمت بردار موج: ${"%.3f".format(Locale.US, Math.toDegrees(fit.azimuthRadians))} deg
