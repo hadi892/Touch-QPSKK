@@ -401,7 +401,11 @@ RMS مدل دوموجی: ${"%.7g".format(Locale.US, result.twoWaveRms)}
 فاز مؤلفهٔ دوم: ${"%.7g".format(Locale.US, result.secondPhaseRadians)} rad
 نسبت دامنهٔ موج دوم به اول: ${"%.4f".format(Locale.US, result.secondToFirstAmplitudeRatio)}
 
-نتیجه: ${result.interpretation}
+نتیجهٔ آماری-اکتشافی: ${result.interpretation}
+اعتبار تخمین تک‌موجی مبنا: ${if (first.ambiguous) "مبهم" else "در شبکه متمایزتر"}
+نمونه‌برداری مکانی برای موج مبنا: ${if (first.bestFit.spatialSamplingAdequate) "مناسب" else "نامناسب"}
+دقت GPS برای موج مبنا: ${if (first.bestFit.gpsAccuracyAdequate) "مناسب" else "نامناسب یا نامشخص"}
+نتیجهٔ فیزیکی Multipath: ${if (!first.ambiguous && first.bestFit.spatialSamplingAdequate && first.bestFit.gpsAccuracyAdequate) "فقط یک قرینهٔ اکتشافی؛ نیازمند اندازه‌گیری مستقل" else "غیرقابل اتکا؛ کیفیت داده یا یکتایی مدل کافی نیست"}
 
 محدودیت: جست‌وجوی چندین جهت و طول موج می‌تواند بهبود تصادفی برازش ایجاد کند؛ بنابراین BIC اینجا شاخص اکتشافی است، نه آزمون آماری کالیبره‌شده. بازتاب، موج دوم یا دریافت واقعی فقط با این برازش اثبات نمی‌شود. نتیجهٔ چندموجی به I/Q و زنجیرهٔ DVB-S2 وصل نشده است.
 """.trimIndent()
