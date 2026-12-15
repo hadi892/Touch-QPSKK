@@ -25,6 +25,7 @@ class SoftwareAdcActivity : Activity() {
     private lateinit var sampleRate: EditText
     private lateinit var symbolRate: EditText
     private val openCsv = 81
+    private val saveTsRequest = 82
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,6 +81,21 @@ class SoftwareAdcActivity : Activity() {
                 }
             }
         })
+        root.addView(Button(this).apply {
+            text = "ذخیرهٔ فایل MPEG-TS در حافظهٔ دستگاه"
+            setOnClickListener {
+                val file = recoveredTs
+                if (file == null || !file.exists() || file.length() < 188L) {
+                    toast("فایل MPEG-TS برای ذخیره موجود نیست.")
+                } else {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "video/mp2t"
+                        putExtra(Intent.EXTRA_TITLE, "recovered-transport-stream.ts")
+                    }, saveTsRequest)
+                }
+            }
+        })
         status = TextView(this).apply {
             textSize = 15f
             setTextIsSelectable(true)
@@ -93,9 +109,22 @@ class SoftwareAdcActivity : Activity() {
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == openCsv && resultCode == RESULT_OK) {
-            inputUri = data?.data
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        if (requestCode == openCsv) {
+            inputUri = uri
             status.text = "فایل انتخاب شد: " + (inputUri?.lastPathSegment ?: "CSV")
+        } else if (requestCode == saveTsRequest) {
+            val file = recoveredTs
+            try {
+                require(file != null && file.exists() && file.length() >= 188L)
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فایل مقصد برای نوشتن باز نشد.")
+                toast("فایل MPEG-TS ذخیره شد.")
+            } catch (e: Exception) {
+                toast("ذخیرهٔ MPEG-TS انجام نشد: ${e.message}")
+            }
         }
     }
 
