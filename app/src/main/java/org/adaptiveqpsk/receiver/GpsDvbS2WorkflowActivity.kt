@@ -350,12 +350,18 @@ RMS خطای برازش: ${"%.7g".format(Locale.US, fit.residualRms)}
 دامنهٔ برازش: ${"%.7g".format(Locale.US, estimate.amplitude)}
 فاز برازش: ${"%.7g".format(Locale.US, estimate.phaseRadians)} rad
 RMS بهترین برازش: ${"%.7g".format(Locale.US, estimate.residualRms)}
-RMS جواب دوم: ${"%.7g".format(Locale.US, estimate.secondBestResidualRms)}
+انحراف معیار اندازه‌گیری میدان: ${"%.7g".format(Locale.US, estimate.fieldStandardDeviation)}
+RMS نرمال‌شده نسبت به پراکندگی میدان: ${estimate.normalizedResidualRms?.let { "%.4f".format(Locale.US, it) } ?: "قابل محاسبه نیست"}
+RMS جواب دومِ مستقل: ${estimate.secondBestResidualRms}
 فاصلهٔ نسبی جواب اول و دوم: ${"%.3f".format(Locale.US, estimate.relativeSeparation * 100.0)}%
+تفکیک شبکهٔ طول موج: ±${"%.6f".format(Locale.US, estimate.wavelengthGridHalfStepMeters)} m
+تفکیک شبکهٔ زاویه: ±${"%.1f".format(Locale.US, Math.toDegrees(estimate.angleGridHalfStepRadians))} deg
+بیشترین دقت افقی GPS گزارش‌شده: ${estimate.maxGpsHorizontalAccuracyMeters?.let { "%.4f m".format(Locale.US, it) } ?: "ناموجود"}
+عدم‌قطعیت فاز ناشی از خطای GPS (تقریب محافظه‌کارانه): ${estimate.gpsInducedPhaseUncertaintyRadians?.let { "%.4f rad (%.1f deg)".format(Locale.US, it, Math.toDegrees(it)) } ?: "قابل محاسبه نیست"}
 قرار داشتن جواب روی مرز بازه: ${if (estimate.atSearchBoundary) "بله" else "خیر"}
 وضعیت یکتایی تخمین: ${if (estimate.ambiguous) "مبهم؛ جواب قطعی نیست" else "در شبکهٔ جست‌وجو متمایزتر است، اما قطعیت فیزیکی ندارد"}
 
-این تخمین با کمینه‌کردن خطای مدل سینوسی روی اندازه‌گیری‌های واقعی انجام شده است. این خروجی به‌تنهایی دریافت موج Ku را اثبات نمی‌کند و به کالیبراسیون سنجش میدان، دقت مختصات و نمونه‌برداری مکانی وابسته است. I/Q این مرحله به زنجیرهٔ DVB-S2 تحویل داده نمی‌شود.
+تفکیک شبکه، عدم‌قطعیت آماری نیست. عدم‌قطعیت فاز GPS با تقریب ۲πσ/λ گزارش می‌شود و خطای عمودی GPS را دربرنمی‌گیرد. بدون مشخصات نویز و کالیبراسیون حسگر میدان، فاصلهٔ اطمینان آماری برای طول موج و زاویه محاسبه نشده است. این تخمین به‌تنهایی دریافت موج Ku را اثبات نمی‌کند. I/Q این مرحله به زنجیرهٔ DVB-S2 تحویل داده نمی‌شود.
 """.trimIndent()
         } catch (e: Exception) {
             status.text = "تخمین خودکار Ku انجام نشد: ${e.message}"
