@@ -278,6 +278,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
             require(observations.size >= 4) {
                 "کمتر از چهار اندازه‌گیری با نقاط GPS تطبیق یافت. خارج از بازهٔ مسیر: ${match.outsideRoute}؛ فاصلهٔ زیاد بین نقاط GPS: ${match.gpsGapTooLarge}. timestamp_nanos باید با SystemClock.elapsedRealtimeNanos() همین تبلت ثبت شده باشد."
             }
+            val geometry = SpatialTrackGeometry.analyze(observations)
             val azimuth = Math.toRadians(waveAzimuth.text.toString().toDouble())
             val elevation = Math.toRadians(waveElevation.text.toString().toDouble())
             val fit = GpsSpatialWaveReconstructor.reconstruct(
@@ -292,6 +293,11 @@ class GpsDvbS2WorkflowActivity : Activity() {
 اندازه‌گیری‌های منطبق با GPS (درون‌یابی‌شده): ${observations.size}
 اندازه‌گیری خارج از بازهٔ مسیر: ${match.outsideRoute}
 اندازه‌گیری در بازهٔ شکاف بزرگ GPS: ${match.gpsGapTooLarge}
+رتبهٔ هندسی مسیر (۰ تا ۳): ${geometry.rank}
+بیشترین گسترهٔ مکانی حول مرکز مسیر: ${"%.6g".format(Locale.US, geometry.maximumExtentMeters)} m
+راستای مستقل قابل‌مشاهده: ${geometry.independentSpanMeters.size}
+قابلیت تعیین هندسی جهت سه‌بعدی: ${if (geometry.directionIdentifiableFromGeometry) "از نظر هندسی ممکن، نه تضمین‌شده" else "خیر؛ مسیر برای تعیین یکتای جهت کافی نیست"}
+تفسیر هندسه: ${geometry.interpretation}
 حداکثر فاصلهٔ مجاز دو نقطهٔ GPS: 3.0 s
 طول مسیر برازش: ${"%.4f".format(Locale.US, fit.positionsMeters.last())} m
 دامنه: ${"%.7g".format(Locale.US, fit.amplitude)}
