@@ -29,6 +29,8 @@ class GpsDvbS2WorkflowActivity : Activity() {
     private lateinit var logger: GpsTrackLogger
     private lateinit var status: TextView
     private lateinit var wavelength: EditText
+    private lateinit var waveAzimuth: EditText
+    private lateinit var waveElevation: EditText
     private lateinit var sampleRate: EditText
     private lateinit var symbolRate: EditText
     private val route = mutableListOf<Location>()
@@ -60,7 +62,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
             textSize = 22f
         })
         root.addView(TextView(this).apply {
-            text = "هر مرحله فقط از خروجی مرحلهٔ قبلی استفاده می‌کند. GPS موقعیت و زمان را ثبت می‌کند؛ مقدار میدان باید جداگانه و واقعی اندازه‌گیری شود."
+            text = "هر مرحله فقط از خروجی مرحلهٔ قبلی استفاده می‌کند. GPS مختصات و زمان نقاط را می‌دهد؛ مدل موج با بردار موج و مقادیر واقعی میدان در همان نقاط برازش می‌شود."
             textSize = 16f
             setPadding(0, 12, 0, 18)
         })
@@ -114,6 +116,22 @@ class GpsDvbS2WorkflowActivity : Activity() {
             inputType = 8192
         }
         root.addView(wavelength)
+        waveAzimuth = EditText(this).apply {
+            hint = "سمت بردار موج از شمال حقیقی (درجه)"
+            setText("0")
+            inputType = 8192
+        }
+        waveElevation = EditText(this).apply {
+            hint = "زاویهٔ ارتفاع بردار موج (درجه)"
+            setText("0")
+            inputType = 8192
+        }
+        root.addView(waveAzimuth)
+        root.addView(waveElevation)
+        root.addView(TextView(this).apply {
+            text = "مدل: E(r)=D+a cos(k·r)+b sin(k·r). مختصات GPS به دستگاه محلی شرق-شمال-بالا تبدیل و روی بردار موج تصویر می‌شوند."
+            textSize = 14f
+        })
         root.addView(Button(this).apply {
             text = "اجرای بازسازی موج و تولید I/Q"
             setOnClickListener { reconstructFromRoute() }
@@ -251,12 +269,16 @@ class GpsDvbS2WorkflowActivity : Activity() {
             val measuredByTime = rows.toMap()
             val observations = fixes.mapNotNull { fix ->
                 val field = measuredByTime[fix.elapsedRealtimeNanos] ?: return@mapNotNull null
-                GpsFieldObservation(fix.latitude, fix.longitude, field, fix.elapsedRealtimeNanos)
+                GpsFieldObservation(fix.latitude, fix.longitude, field, fix.elapsedRealtimeNanos, if (fix.hasAltitude()) fix.altitude else 0.0)
             }
             require(observations.size >= 4) {
                 "کمتر از چهار اندازه‌گیری میدان با timestamp دقیق نقاط مسیر GPS تطبیق داشت."
             }
-            val fit = GpsSpatialWaveReconstructor.reconstruct(observations, wavelength.text.toString().toDouble())
+            val azimuth = Math.toRadians(waveAzimuth.text.toString().toDouble())
+            val elevation = Math.toRadians(waveElevation.text.toString().toDouble())
+            val fit = GpsSpatialWaveReconstructor.reconstruct(
+                observations, wavelength.text.toString().toDouble(), azimuth, elevation
+            )
             spatialIq = fit.toFloatIq()
             spatialTimestamps = LongArray(observations.size) { observations[it].timestampNanos }
             status.text = """
@@ -265,6 +287,8 @@ class GpsDvbS2WorkflowActivity : Activity() {
 نقاط دارای اندازه‌گیری میدان منطبق: ${observations.size}
 طول مسیر برازش: ${"%.4f".format(Locale.US, fit.positionsMeters.last())} m
 دامنه: ${"%.7g".format(Locale.US, fit.amplitude)}
+سمت بردار موج: ${"%.3f".format(Locale.US, Math.toDegrees(fit.azimuthRadians))} deg
+ارتفاع بردار موج: ${"%.3f".format(Locale.US, Math.toDegrees(fit.elevationRadians))} deg
 فاز: ${"%.7g".format(Locale.US, fit.phaseRadians)} rad
 RMS خطای برازش: ${"%.7g".format(Locale.US, fit.residualRms)}
 تعداد زوج‌های I/Q: ${fit.i.size}
