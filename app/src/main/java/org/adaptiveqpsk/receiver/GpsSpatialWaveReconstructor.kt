@@ -16,11 +16,14 @@ data class GpsFieldObservation(
     val latitudeDeg: Double,
     val longitudeDeg: Double,
     val fieldValue: Double,
-    val timestampNanos: Long
+    val timestampNanos: Long,
+    val altitudeMeters: Double = 0.0
 )
 
 data class SpatialWaveIqResult(
     val wavelengthMeters: Double,
+    val azimuthRadians: Double,
+    val elevationRadians: Double,
     val dcOffset: Double,
     val cosineCoefficient: Double,
     val sineCoefficient: Double,
@@ -53,6 +56,18 @@ object GpsSpatialWaveReconstructor {
     fun reconstruct(
         observations: List<GpsFieldObservation>,
         wavelengthMeters: Double
+    ): SpatialWaveIqResult = reconstruct(observations, wavelengthMeters, 0.0, 0.0)
+
+    /**
+     * Plane-wave fit in a local east/north/up frame derived from GPS fixes.
+     * Azimuth is clockwise from true north; elevation is above the horizon.
+     * GPS supplies positions only; fieldValue must be independently measured.
+     */
+    fun reconstruct(
+        observations: List<GpsFieldObservation>,
+        wavelengthMeters: Double,
+        azimuthRadians: Double,
+        elevationRadians: Double
     ): SpatialWaveIqResult {
         require(observations.size >= 4) { "At least four GPS-tagged field measurements are required." }
         require(wavelengthMeters.isFinite() && wavelengthMeters > 0.0) {
@@ -64,8 +79,15 @@ object GpsSpatialWaveReconstructor {
             require(it.fieldValue.isFinite()) { "Field measurement contains a non-finite value." }
         }
 
-        val s = cumulativeDistanceMeters(observations)
-        require(s.last() > 0.0) { "GPS positions do not span a measurable distance." }
+        require(azimuthRadians.isFinite() && elevationRadians.isFinite() &&
+            elevationRadians in -Math.PI / 2.0..Math.PI / 2.0) {
+            "Wave azimuth/elevation must be finite; elevation must be between -90 and +90 degrees."
+        }
+        observations.forEach { require(it.altitudeMeters.isFinite()) { "GPS altitude must be finite." } }
+        val s = projectOntoWaveVector(observations, azimuthRadians, elevationRadians)
+        require(s.maxOrNull()!! - s.minOrNull()!! > 0.0) {
+            "GPS positions do not span a measurable distance along the selected wave vector."
+        }
         val k = 2.0 * Math.PI / wavelengthMeters
 
         // Normal equations for y = dc + a*cos(k*s) + b*sin(k*s).
@@ -99,26 +121,36 @@ object GpsSpatialWaveReconstructor {
             errorPower += e * e
         }
         return SpatialWaveIqResult(
-            wavelengthMeters, dc, a, b, amplitude, phase, s, real, i, q,
-            sqrt(errorPower / observations.size)
+            wavelengthMeters, azimuthRadians, elevationRadians, dc, a, b, amplitude, phase,
+            s, real, i, q, sqrt(errorPower / observations.size)
         )
     }
 
-    private fun cumulativeDistanceMeters(points: List<GpsFieldObservation>): DoubleArray {
-        val out = DoubleArray(points.size)
-        for (n in 1 until points.size) {
-            val p = points[n - 1]
-            val q = points[n]
-            val lat1 = Math.toRadians(p.latitudeDeg)
-            val lat2 = Math.toRadians(q.latitudeDeg)
-            val dLat = lat2 - lat1
-            val dLon = Math.toRadians(q.longitudeDeg - p.longitudeDeg)
-            val h = sin(dLat / 2).pow(2) +
-                cos(lat1) * cos(lat2) * sin(dLon / 2).pow(2)
-            out[n] = out[n - 1] + 2.0 * EARTH_RADIUS_METERS *
-                asin(sqrt(h.coerceIn(0.0, 1.0)))
+    /**
+     * Project GPS-derived local ENU coordinates onto the selected wave vector.
+     * The tangent-plane approximation is intended for compact trajectories.
+     */
+    private fun projectOntoWaveVector(
+        points: List<GpsFieldObservation>,
+        azimuth: Double,
+        elevation: Double
+    ): DoubleArray {
+        val origin = points.first()
+        val lat0 = Math.toRadians(origin.latitudeDeg)
+        val lon0 = Math.toRadians(origin.longitudeDeg)
+        val ce = cos(elevation)
+        val kEast = ce * sin(azimuth)
+        val kNorth = ce * cos(azimuth)
+        val kUp = sin(elevation)
+        return DoubleArray(points.size) { n ->
+            val p = points[n]
+            val lat = Math.toRadians(p.latitudeDeg)
+            val lon = Math.toRadians(p.longitudeDeg)
+            val east = EARTH_RADIUS_METERS * cos(lat0) * (lon - lon0)
+            val north = EARTH_RADIUS_METERS * (lat - lat0)
+            val up = p.altitudeMeters - origin.altitudeMeters
+            east * kEast + north * kNorth + up * kUp
         }
-        return out
     }
 
     private fun solve3x3(m: Array<DoubleArray>): DoubleArray {
