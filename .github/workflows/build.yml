@@ -1,7 +1,7 @@
 name: Build Adaptive QPSK Android APK
 on:
   push:
-    branches: [ "touch-qpsk-project-fix", "gps-spatial-wave-dvbs2" ]
+    branches: [ "touch-qpsk-project-fix", "gps-spatial-wave-dvbs2", "gps-route-to-dvbs2-player" ]
   workflow_dispatch:
 permissions:
   contents: read
