@@ -19,6 +19,31 @@ Android application for adaptive analysis of externally acquired complex I/Q rec
 12. BBFRAME handoff, BBHEADER validation, BB descrambling, and MPEG-TS reconstruction.
 13. Android Media3 playback for a recovered TS file.
 
+
+## Android receiver application additions
+
+The Android app also contains:
+- A CSV-based Software ADC stage for calibration and quantization of already measured I/Q samples. It is not an RF detector or hardware ADC.
+- GPS route logging and a spatial sinusoid least-squares fit for externally measured field values tagged with GPS position/time. GPS coordinates alone are not field measurements and cannot produce Ku-band samples.
+- Satellite/transponder profile data models (configuration metadata only; no tuner control).
+- PAT/PMT service discovery from reconstructed 188-byte MPEG-TS packets.
+- DVB EIT parsing for schedule/event metadata and local persistence of discovered services and EPG entries.
+- A saved channel/EPG catalogue screen and Media3 TS playback.
+
+### CSV formats
+
+Measured I/Q input to the Software ADC uses:
+`timestamp_nanos,i_raw,q_raw`
+
+Spatial field observations use:
+`latitude_deg,longitude_deg,field_value,timestamp_nanos`
+
+The spatial reconstruction fits a spatial sinusoid to the supplied measured field values. Its I/Q outputs are spatial model quadratures, not automatically time-domain DVB-S2 baseband samples. The bridge to the DVB-S2 pipeline accepts only genuinely time-ordered, uniformly sampled observations matching the configured sample rate; it does not interpolate GPS fixes or manufacture missing samples.
+
+### Current scope and limitations
+
+EPG support currently reads DVB EIT present/following and schedule table sections when they are present in the supplied transport stream. Descriptor text decoding is basic and not a complete implementation of every DVB character-set selector or descriptor. The local catalogue persists discovered service and event metadata on the device. Live RF tuning, Ku-band analog front-end, ADC hardware, continuous live transport-stream acquisition, scheduled live recording, and a complete DVB-S/S2/S2X receiver front-end are not provided by this software alone. Recording/scheduling needs a continuously available real input stream and is not represented as working without one.
+
 ## Input
 The current receiver UI accepts interleaved complex float32 I/Q samples in little-endian order: I0,Q0,I1,Q1,... . Sample rate must be at least twice the symbol rate.
 
