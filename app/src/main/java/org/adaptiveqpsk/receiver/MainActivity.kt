@@ -1,6 +1,8 @@
 package org.adaptiveqpsk.receiver
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -18,9 +20,12 @@ class MainActivity : Activity() {
     private var fieldTemplateUri: Uri? = null
     private var lastTs: File? = null
     private var lastAdaptiveIqFile: File? = null
+    private lateinit var gpsLogger: GpsTrackLogger
     private val openIq = 41
     private val openEnvironmentTemplate = 42
     private val openFieldTemplate = 43
+    private val exportGpsTrack = 44
+    private val requestGpsPermission = 45
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,6 +102,45 @@ class MainActivity : Activity() {
             setPadding(0, 20, 0, 0)
             text = "سه فایل برای آشکارسازی انتخاب نشده‌اند. قالب هر فایل: complex float32، ترتیب I سپس Q، little-endian."
         }
+
+        gpsLogger = GpsTrackLogger(this) { fix ->
+            status.post {
+                status.text = """
+ثبت GPS فعال است.
+نقاط ثبت‌شده: ${gpsLogger.count()}
+عرض جغرافیایی: ${"%.7f".format(Locale.US, fix.latitude)}
+طول جغرافیایی: ${"%.7f".format(Locale.US, fix.longitude)}
+دقت گزارش‌شده: ${if (fix.hasAccuracy()) "%.1f m".format(Locale.US, fix.accuracy) else "نامشخص"}
+
+این اطلاعات فقط موقعیت و زمان است؛ اندازه‌گیری دامنه یا فاز میدان Ku نیست.
+                """.trimIndent()
+            }
+        }
+        val startGps = Button(this).apply {
+            text = "شروع ثبت مسیر GPS"
+            setOnClickListener { requestGpsRecording() }
+        }
+        val stopGps = Button(this).apply {
+            text = "توقف ثبت GPS"
+            setOnClickListener {
+                gpsLogger.stop()
+                status.text = "ثبت GPS متوقف شد. تعداد نقاط: ${gpsLogger.count()}"
+            }
+        }
+        val saveGps = Button(this).apply {
+            text = "ذخیرهٔ مسیر GPS به‌صورت CSV"
+            setOnClickListener {
+                if (gpsLogger.count() == 0) {
+                    toast("هنوز نقطه‌ای برای ذخیره ثبت نشده است.")
+                } else {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_TITLE, "gps-track.csv")
+                    }, exportGpsTrack)
+                }
+            }
+        }
         root.addView(choose)
         root.addView(chooseEnvironment)
         root.addView(chooseField)
@@ -107,8 +151,43 @@ class MainActivity : Activity() {
         root.addView(runAdaptiveDvb)
         root.addView(play)
         root.addView(export)
+        root.addView(startGps)
+        root.addView(stopGps)
+        root.addView(saveGps)
         root.addView(status)
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun requestGpsRecording() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                requestGpsPermission
+            )
+            return
+        }
+        startGpsRecording()
+    }
+
+    private fun startGpsRecording() {
+        try {
+            gpsLogger.start()
+            status.text = "ثبت GPS شروع شد؛ منتظر دریافت نخستین موقعیت معتبر هستیم."
+        } catch (e: Exception) {
+            status.text = "شروع GPS ممکن نشد: ${e.message}"
+        }
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == requestGpsPermission) {
+            if (grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
+                startGpsRecording()
+            } else {
+                status.text = "مجوز مکان‌یابی داده نشد؛ ثبت GPS انجام نشد."
+            }
+        }
     }
 
     private fun chooseFile(requestCode: Int) {
@@ -123,6 +202,16 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (requestCode == exportGpsTrack) {
+            try {
+                val output = contentResolver.openOutputStream(uri) ?: error("فایل مقصد باز نشد.")
+                val count = output.use { gpsLogger.exportCsv(it) }
+                status.text = "مسیر GPS ذخیره شد. تعداد نقاط: $count"
+            } catch (e: Exception) {
+                status.text = "خطا در ذخیرهٔ GPS: ${e.message}"
+            }
+            return
+        }
         when (requestCode) {
             openIq -> selectedUri = uri
             openEnvironmentTemplate -> environmentTemplateUri = uri
