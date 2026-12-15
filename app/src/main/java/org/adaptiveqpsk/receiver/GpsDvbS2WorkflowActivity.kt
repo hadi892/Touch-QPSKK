@@ -364,6 +364,9 @@ RMS جواب دومِ مستقل: ${estimate.secondBestResidualRms}
 عدم‌قطعیت فاز ناشی از خطای GPS (تقریب محافظه‌کارانه): ${estimate.gpsInducedPhaseUncertaintyRadians?.let { "%.4f rad (%.1f deg)".format(Locale.US, it, Math.toDegrees(it)) } ?: "قابل محاسبه نیست"}
 قرار داشتن جواب روی مرز بازه: ${if (estimate.atSearchBoundary) "بله" else "خیر"}
 وضعیت یکتایی تخمین: ${if (estimate.ambiguous) "مبهم؛ جواب قطعی نیست" else "در شبکهٔ جست‌وجو متمایزتر است، اما قطعیت فیزیکی ندارد"}
+وضعیت نمونه‌برداری مکانی در جواب برتر: ${if (estimate.bestFit.spatialSamplingAdequate) "مناسب" else "نامناسب؛ فاصلهٔ نمونه‌ها از λ/2 بیشتر است"}
+وضعیت دقت GPS در جواب برتر: ${if (estimate.bestFit.gpsAccuracyAdequate) "مناسب" else "نامناسب یا نامشخص؛ خطای GPS باید حداکثر λ/10 باشد"}
+اعتبار فیزیکی جواب برتر: ${if (estimate.bestFit.spatialSamplingAdequate && estimate.bestFit.gpsAccuracyAdequate && !estimate.ambiguous) "از نظر این سه کنترل اولیه قابل بررسی بیشتر است؛ هنوز اثبات دریافت نیست" else "برای نتیجه‌گیری فیزیکی قابل اتکا نیست"}
 
 تفکیک شبکه، عدم‌قطعیت آماری نیست. عدم‌قطعیت فاز GPS با تقریب ۲πσ/λ گزارش می‌شود و خطای عمودی GPS را دربرنمی‌گیرد. بدون مشخصات نویز و کالیبراسیون حسگر میدان، فاصلهٔ اطمینان آماری برای طول موج و زاویه محاسبه نشده است. این تخمین به‌تنهایی دریافت موج Ku را اثبات نمی‌کند. I/Q این مرحله به زنجیرهٔ DVB-S2 تحویل داده نمی‌شود.
 """.trimIndent()
