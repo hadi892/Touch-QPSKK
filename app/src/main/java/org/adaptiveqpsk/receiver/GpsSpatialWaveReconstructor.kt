@@ -17,7 +17,8 @@ data class GpsFieldObservation(
     val longitudeDeg: Double,
     val fieldValue: Double,
     val timestampNanos: Long,
-    val altitudeMeters: Double = 0.0
+    val altitudeMeters: Double = 0.0,
+    val horizontalAccuracyMeters: Double? = null
 )
 
 data class SpatialWaveIqResult(
@@ -33,7 +34,13 @@ data class SpatialWaveIqResult(
     val reconstructedReal: DoubleArray,
     val i: DoubleArray,
     val q: DoubleArray,
-    val residualRms: Double
+    val residualRms: Double,
+    val maxGpsHorizontalAccuracyMeters: Double?,
+    val maxSpatialSampleSpacingMeters: Double,
+    val nyquistSpacingLimitMeters: Double,
+    val gpsAccuracyTargetMeters: Double,
+    val spatialSamplingAdequate: Boolean,
+    val gpsAccuracyAdequate: Boolean
 ) {
     fun toComplexSamples(): Array<ComplexSample> =
         Array(i.size) { ComplexSample(i[it].toFloat(), q[it].toFloat()) }
@@ -83,12 +90,25 @@ object GpsSpatialWaveReconstructor {
             elevationRadians in -Math.PI / 2.0..Math.PI / 2.0) {
             "Wave azimuth/elevation must be finite; elevation must be between -90 and +90 degrees."
         }
-        observations.forEach { require(it.altitudeMeters.isFinite()) { "GPS altitude must be finite." } }
+        observations.forEach {
+            require(it.altitudeMeters.isFinite()) { "GPS altitude must be finite." }
+            require(it.horizontalAccuracyMeters == null ||
+                (it.horizontalAccuracyMeters.isFinite() && it.horizontalAccuracyMeters >= 0.0)) {
+                "GPS horizontal accuracy is invalid."
+            }
+        }
         val s = projectOntoWaveVector(observations, azimuthRadians, elevationRadians)
         require(s.maxOrNull()!! - s.minOrNull()!! > 0.0) {
             "GPS positions do not span a measurable distance along the selected wave vector."
         }
         val k = 2.0 * Math.PI / wavelengthMeters
+        val orderedPositions = s.sorted()
+        val maxSpacing = orderedPositions.zipWithNext { a, b -> b - a }.maxOrNull() ?: 0.0
+        val nyquistLimit = wavelengthMeters / 2.0
+        val maxAccuracy = observations.mapNotNull { it.horizontalAccuracyMeters }.maxOrNull()
+        val accuracyTarget = wavelengthMeters / 10.0
+        val samplingAdequate = maxSpacing <= nyquistLimit
+        val accuracyAdequate = maxAccuracy != null && maxAccuracy <= accuracyTarget
 
         // Normal equations for y = dc + a*cos(k*s) + b*sin(k*s).
         val normal = Array(3) { DoubleArray(4) }
@@ -122,7 +142,9 @@ object GpsSpatialWaveReconstructor {
         }
         return SpatialWaveIqResult(
             wavelengthMeters, azimuthRadians, elevationRadians, dc, a, b, amplitude, phase,
-            s, real, i, q, sqrt(errorPower / observations.size)
+            s, real, i, q, sqrt(errorPower / observations.size),
+            maxAccuracy, maxSpacing, nyquistLimit, accuracyTarget,
+            samplingAdequate, accuracyAdequate
         )
     }
 
@@ -146,7 +168,10 @@ object GpsSpatialWaveReconstructor {
             val p = points[n]
             val lat = Math.toRadians(p.latitudeDeg)
             val lon = Math.toRadians(p.longitudeDeg)
-            val east = EARTH_RADIUS_METERS * cos(lat0) * (lon - lon0)
+            var deltaLon = lon - lon0
+            while (deltaLon > Math.PI) deltaLon -= 2.0 * Math.PI
+            while (deltaLon < -Math.PI) deltaLon += 2.0 * Math.PI
+            val east = EARTH_RADIUS_METERS * cos(lat0) * deltaLon
             val north = EARTH_RADIUS_METERS * (lat - lat0)
             val up = p.altitudeMeters - origin.altitudeMeters
             east * kEast + north * kNorth + up * kUp
