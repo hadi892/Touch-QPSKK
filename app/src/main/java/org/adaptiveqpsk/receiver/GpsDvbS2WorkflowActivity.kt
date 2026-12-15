@@ -299,9 +299,15 @@ class GpsDvbS2WorkflowActivity : Activity() {
 ارتفاع بردار موج: ${"%.3f".format(Locale.US, Math.toDegrees(fit.elevationRadians))} deg
 فاز: ${"%.7g".format(Locale.US, fit.phaseRadians)} rad
 RMS خطای برازش: ${"%.7g".format(Locale.US, fit.residualRms)}
+بیشترین فاصلهٔ مکانی نمونه‌ها: ${"%.6g".format(Locale.US, fit.maxSpatialSampleSpacingMeters)} m
+حد مجاز نایکوئیست مکانی (λ/2): ${"%.6g".format(Locale.US, fit.nyquistSpacingLimitMeters)} m
+وضعیت نمونه‌برداری مکانی: ${if (fit.spatialSamplingAdequate) "مناسب" else "نامناسب؛ فاصلهٔ نمونه‌ها از λ/2 بیشتر است"}
+بیشترین خطای افقی GPS: ${fit.maxGpsHorizontalAccuracyMeters?.let { "%.6g m".format(Locale.US, it) } ?: "در داده‌ها موجود نیست"}
+هدف دقت GPS (λ/10): ${"%.6g".format(Locale.US, fit.gpsAccuracyTargetMeters)} m
+وضعیت دقت مکانی GPS: ${if (fit.maxGpsHorizontalAccuracyMeters == null) "نامشخص" else if (fit.gpsAccuracyAdequate) "مناسب" else "نامناسب؛ خطای GPS از λ/10 بیشتر است"}
 تعداد زوج‌های I/Q: ${fit.i.size}
 
-خروجی مرحله ۲ اکنون در حافظهٔ برنامه است و ورودی مرحله ۳ خواهد بود.
+توجه: برازش عددی A و φ به‌تنهایی اثبات‌کنندهٔ دریافت واقعی موج نیست. اگر نمونه‌برداری مکانی یا دقت GPS نامناسب باشد، پارامترهای برازش‌شده قابل اتکای فیزیکی نیستند. خروجی مرحله ۲ در حافظهٔ برنامه می‌ماند، اما این هشدارها باید پیش از تفسیر آن بررسی شوند.
 """.trimIndent()
         } catch (e: Exception) {
             spatialIq = null
