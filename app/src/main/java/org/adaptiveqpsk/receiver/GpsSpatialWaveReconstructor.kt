@@ -102,7 +102,10 @@ object GpsSpatialWaveReconstructor {
             "GPS positions do not span a measurable distance along the selected wave vector."
         }
         val k = 2.0 * Math.PI / wavelengthMeters
-        val maxSpacing = s.zipWithNext { a, b -> abs(b - a) }.maxOrNull() ?: 0.0
+        var maxSpacing = 0.0
+        for (index in 1 until s.size) {
+            maxSpacing = max(maxSpacing, abs(s[index] - s[index - 1]))
+        }
         val nyquistLimit = wavelengthMeters / 2.0
         val maxAccuracy = observations.mapNotNull { it.horizontalAccuracyMeters }.maxOrNull()
         val accuracyTarget = wavelengthMeters / 10.0
