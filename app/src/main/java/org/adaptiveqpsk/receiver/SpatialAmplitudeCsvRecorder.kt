@@ -43,7 +43,7 @@ class SpatialAmplitudeCsvRecorder(
         }
 
         writer.write(
-            String.format(Locale.US, "%d,%.12g\\n", timestamp, fieldValue)
+            String.format(Locale.US, "%d,%.12g\n", timestamp, fieldValue)
         )
         writer.flush()
         lastTimestampNanos = timestamp
