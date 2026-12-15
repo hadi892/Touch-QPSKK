@@ -35,8 +35,10 @@ The Android app also contains:
 Measured I/Q input to the Software ADC uses:
 `timestamp_nanos,i_raw,q_raw`
 
-Spatial field observations use:
-`latitude_deg,longitude_deg,field_value,timestamp_nanos`
+Spatial field measurements for the guided GPS workflow use:
+`timestamp_nanos,field_value`
+
+`timestamp_nanos` must be captured on the same tablet with Android `SystemClock.elapsedRealtimeNanos()`. GPS route fixes use `Location.elapsedRealtimeNanos`, which shares that monotonic clock. Do not use Unix/wall-clock milliseconds or timestamps from an unsynchronized external clock. The app brackets each measurement timestamp with the surrounding GPS fixes and linearly interpolates latitude, longitude (using the shortest longitude wrap), and altitude. Measurements outside the route time range or inside GPS gaps wider than 3 seconds are rejected. The original measurement timestamp is preserved in the resulting observation.
 
 The spatial reconstruction fits a spatial sinusoid to the supplied measured field values. Its I/Q outputs are spatial model quadratures, not automatically time-domain DVB-S2 baseband samples. The bridge to the DVB-S2 pipeline accepts only genuinely time-ordered, uniformly sampled observations matching the configured sample rate; it does not interpolate GPS fixes or manufacture missing samples.
 
@@ -75,7 +77,7 @@ GitHub Actions builds a debug APK on pushes to `touch-qpsk-project-fix` and on m
 A dedicated Android screen is available from the main screen. It enforces this order:
 
 1. **GPS route capture** — records Android GPS fixes and elapsed-realtime timestamps.
-2. **Spatial wave and I/Q reconstruction** — joins independent field measurements to the captured route by exact `timestamp_nanos`, fits the spatial sinusoid, and produces spatial I/Q. The measurement CSV schema is `timestamp_nanos,field_value`; timestamps must match the captured route fixes. GPS alone never supplies field amplitude or phase.
+2. **Spatial wave and I/Q reconstruction** — joins independent field measurements to the captured route by monotonic `elapsedRealtimeNanos` timestamps and interpolates GPS position at each measurement time, fits the spatial sinusoid, and produces spatial I/Q. The measurement CSV schema is `timestamp_nanos,field_value`; timestamps must be captured with `SystemClock.elapsedRealtimeNanos()` on the same tablet. GPS positions are interpolated between bracketing fixes (maximum gap 3 seconds); exact timestamp equality is not required. GPS alone never supplies field amplitude or phase.
 3. **DVB-S2 receiver chain** — forwards the stage-2 I/Q to the existing receiver pipeline only if the timestamps are monotonic and uniformly spaced, the measured rate matches the configured sample rate, and the input length/rate constraints are met. No GPS interpolation, upsampling, or synthetic samples are performed.
 4. **MPEG-TS playback** — launches the existing Media3 player only when stage 3 has actually produced a transport stream.
 
