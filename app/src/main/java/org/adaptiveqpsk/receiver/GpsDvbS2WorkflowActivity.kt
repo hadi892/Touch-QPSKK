@@ -18,12 +18,12 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Guided four-stage flow:
- * GPS route -> field/GPS join + spatial I/Q -> DVB-S2 receiver -> MPEG-TS player.
+ * Guided workflow:
+ * GPS route + independent scalar field observations -> spatial model diagnostics;
+ * separately measured temporal complex I/Q -> DVB-S2 receiver -> MPEG-TS player.
  *
- * GPS is position/time metadata. The user must provide independently measured
- * field values timestamped against the captured route. No field or I/Q samples
- * are fabricated from GPS.
+ * GPS is position/time metadata. Spatial-model I/Q is not temporal receiver input.
+ * The DVB-S2 decoder accepts only a separate measured complex-baseband capture.
  */
 class GpsDvbS2WorkflowActivity : Activity() {
     private lateinit var logger: GpsTrackLogger
@@ -65,7 +65,7 @@ class GpsDvbS2WorkflowActivity : Activity() {
             textSize = 22f
         })
         root.addView(TextView(this).apply {
-            text = "هر مرحله فقط از خروجی مرحلهٔ قبلی استفاده می‌کند. GPS مختصات و زمان نقاط را می‌دهد؛ مدل موج با بردار موج و مقادیر واقعی میدان در همان نقاط برازش می‌شود."
+            text = "بخش GPS، مدل مکانی را از اندازه‌گیری واقعی میدان می‌سازد. ورودی رمزگشای DVB-S2 جداگانه، فایل I/Q زمانیِ اندازه‌گیری‌شده است؛ خروجی مکانی GPS به‌جای آن استفاده نمی‌شود."
             textSize = 16f
             setPadding(0, 12, 0, 18)
         })
