@@ -40,6 +40,20 @@ Spatial field observations use:
 
 The spatial reconstruction fits a spatial sinusoid to the supplied measured field values. Its I/Q outputs are spatial model quadratures, not automatically time-domain DVB-S2 baseband samples. The bridge to the DVB-S2 pipeline accepts only genuinely time-ordered, uniformly sampled observations matching the configured sample rate; it does not interpolate GPS fixes or manufacture missing samples.
 
+### GPS-coordinate plane-wave reconstruction
+
+The guided GPS workflow exposes a plane-wave spatial fit in a local east/north/up tangent frame. The user supplies wavelength, azimuth (clockwise from true north), and elevation (above the horizon). For each GPS point, the app forms a local position vector r and projects it onto the selected unit wave vector u:
+
+`s = u · r`
+
+It then performs least-squares fitting of:
+
+`E(r) = D + a cos(k s) + b sin(k s)`, `k = 2π / λ`
+
+and derives `A = sqrt(a²+b²)`, `φ = atan2(b,a)`, `I = A cos(k s − φ)`, and `Q = A sin(k s − φ)`.
+
+The GPS fixes provide the spatial coordinates (including altitude when available). The `field_value` column remains the observed field quantity needed to identify the wave amplitude and phase. A known or independently estimated wave-vector direction and wavelength are also required; a GPS track alone does not determine the unknown wave field or its direction. This local ENU projection is intended for compact tracks.
+
 ### Current scope and limitations
 
 EPG support currently reads DVB EIT present/following and schedule table sections when they are present in the supplied transport stream. Descriptor text decoding is basic and not a complete implementation of every DVB character-set selector or descriptor. The local catalogue persists discovered service and event metadata on the device. Live RF tuning, Ku-band analog front-end, ADC hardware, continuous live transport-stream acquisition, scheduled live recording, and a complete DVB-S/S2/S2X receiver front-end are not provided by this software alone. Recording/scheduling needs a continuously available real input stream and is not represented as working without one.
