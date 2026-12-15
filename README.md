@@ -106,3 +106,8 @@ A dedicated Android screen is available from the main screen. It enforces this o
 The ordinary Android GPS provider normally updates far below DVB-S2 baseband sampling rates. Consequently, the strict stage-3 rate checks will usually reject ordinary GPS-track-derived I/Q. This workflow correctly exposes that limitation instead of pretending GPS fixes are a high-rate RF/IF digitizer. A real independently measured field source and a sample stream meeting the receiver's timing/rate requirements are still necessary for live DVB-S2 reception.
 
 No tests or simulations were run as requested; a successful GitHub Actions build is the only build verification to report if the workflow completes.
+
+
+### Spatial track geometry and wave-direction identifiability
+
+The measured-field workflow now evaluates the spatial rank of the GPS-tagged observation positions in a local east/north/up frame. It reports whether the observed track is effectively linear, planar, or three-dimensional. A linear track constrains only the spatial phase variation along that track; it cannot uniquely determine both azimuth and elevation of an unknown 3-D propagation vector. Planar coverage provides two independent spatial directions but can retain an out-of-plane ambiguity. Three-dimensional coverage is a necessary geometric condition for a general 3-D direction fit, not a guarantee of a valid estimate. The current workflow still uses the explicitly entered wavelength and direction for the sinusoidal fit; this diagnostic does not automatically infer them and does not manufacture measurements.
