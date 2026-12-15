@@ -97,9 +97,19 @@ object KuSpatialWaveEstimator {
         }
         ranked.sortBy { it.fit.rms }
         val best = ranked.first()
-        val second = ranked.getOrNull(1)?.fit?.rms ?: Double.POSITIVE_INFINITY
+        // Compare against a distinct parameter basin, not an adjacent grid
+        // point that naturally has almost the same residual.
+        val azimuthStep = Math.toRadians(angleStepDegrees)
+        val secondCandidate = ranked.drop(1).firstOrNull { candidate ->
+            abs(candidate.lambda - best.lambda) > wavelengthStepMeters * 1.5 ||
+                angularDistance(candidate.az, best.az) > azimuthStep * 1.5 ||
+                abs(candidate.el - best.el) > azimuthStep * 1.5
+        }
+        val second = secondCandidate?.fit?.rms ?: Double.POSITIVE_INFINITY
         val separation = if (best.fit.rms <= 1e-15) {
             if (second > 1e-15) 1.0 else 0.0
+        } else if (second.isInfinite()) {
+            1.0
         } else {
             ((second - best.fit.rms) / best.fit.rms).coerceAtLeast(0.0)
         }
@@ -119,6 +129,11 @@ object KuSpatialWaveEstimator {
 
     private data class Fit(val dc: Double, val a: Double, val b: Double, val rms: Double)
     private data class Candidate(val lambda: Double, val az: Double, val el: Double, val fit: Fit)
+
+    private fun angularDistance(a: Double, b: Double): Double {
+        val delta = abs(a - b) % (2.0 * Math.PI)
+        return min(delta, 2.0 * Math.PI - delta)
+    }
 
     private fun fitLinearSinusoid(s: DoubleArray, observations: List<GpsFieldObservation>, k: Double): Fit? {
         val m = Array(3) { DoubleArray(4) }
