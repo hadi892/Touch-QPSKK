@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private val requestGpsPermission = 45
     private val openFieldCsv = 46
     private val exportSpatialCsv = 47
+    private val exportTs = 48
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,8 +110,15 @@ class MainActivity : Activity() {
             text = "ذخیرهٔ MPEG-TS استخراج‌شده"
             setOnClickListener {
                 val f = lastTs
-                if (f == null || !f.exists() || f.length() == 0L) toast("هنوز جریان MPEG-TS استخراج نشده است.")
-                else toast("جریان TS در حافظهٔ داخلی برنامه ذخیره شده: " + f.name)
+                if (f == null || !f.exists() || f.length() < 188L) {
+                    toast("هنوز جریان MPEG-TS استخراج نشده است.")
+                } else {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "video/mp2t"
+                        putExtra(Intent.EXTRA_TITLE, "recovered-transport-stream.ts")
+                    }, exportTs)
+                }
             }
         }
         status = TextView(this).apply {
@@ -315,6 +323,18 @@ I/Q مکانی برای ${fit.i.size} نقطه محاسبه شد.
                 status.text = "خروجی موج مکانی ذخیره شد؛ تعداد نقاط: $count"
             } catch (e: Exception) {
                 status.text = "خطا در ذخیرهٔ خروجی مکانی: ${e.message}"
+            }
+            return
+        }
+        if (requestCode == exportTs) {
+            try {
+                val source = lastTs ?: error("فایل TS موجود نیست.")
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("فایل مقصد باز نشد.")
+                status.text = "فایل MPEG-TS با موفقیت در محل انتخاب‌شده ذخیره شد."
+            } catch (e: Exception) {
+                status.text = "خطا در ذخیرهٔ MPEG-TS: ${e.message}"
             }
             return
         }
