@@ -182,7 +182,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == requestGpsPermission) {
-            if (grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 startGpsRecording()
             } else {
                 status.text = "مجوز مکان‌یابی داده نشد؛ ثبت GPS انجام نشد."
@@ -421,6 +421,11 @@ $lines
         } catch (e: Exception) {
             status.text = "خطا در پردازش: " + e.message
         }
+    }
+
+    override fun onDestroy() {
+        if (::gpsLogger.isInitialized) gpsLogger.stop()
+        super.onDestroy()
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
