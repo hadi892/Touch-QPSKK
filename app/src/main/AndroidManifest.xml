@@ -11,6 +11,9 @@
             android:name=".SoftwareAdcActivity"
             android:exported="false" />
         <activity
+            android:name=".ChannelCatalogueActivity"
+            android:exported="false" />
+        <activity
             android:name=".TsPlayerActivity"
             android:exported="false" />
         <activity
