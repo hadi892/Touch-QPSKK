@@ -116,3 +116,10 @@ The measured-field workflow now evaluates the spatial rank of the GPS-tagged obs
 ### Ku estimate uncertainty diagnostics
 
 The automatic Ku spatial estimator reports grid quantization (half the wavelength and angular grid steps), the best-fit RMS normalized by the measured field standard deviation, the separation from the best distinct parameter basin, and the maximum reported horizontal GPS accuracy. It also reports the approximate GPS-induced phase uncertainty, (2\pi\sigma_{GPS}/\lambda). This is a conservative first-order position-error indicator; it does not include vertical-position error, field-sensor calibration error, field measurement noise, multipath, or model mismatch. Grid resolution is not a statistical confidence interval. No statistical confidence interval is claimed because a calibrated field-noise model is not yet available. The estimator output remains diagnostic and is not forwarded as DVB-S2 receiver input.
+
+
+### Exploratory Ku multipath comparison
+
+The workflow includes an optional two-component spatial model diagnostic. It fixes the best single-wave Ku estimate as the first component, searches a coarser Ku wavelength/direction grid for a distinct second component, then jointly refits DC and both sine/cosine coefficient pairs by least squares. The UI reports one-wave versus two-wave RMS, RMS reduction, the second component's fitted parameters, and a BIC-like score difference. At least 12 real timestamp-matched field observations are required.
+
+This is exploratory model comparison, not proof of a physical reflection or second RF path. Searching many candidate directions and wavelengths creates selection bias, so the BIC-like value is not a calibrated statistical test. It assumes a two-plane-wave additive field model and does not model polarization, sensor response, coherent multipath dynamics, or calibrated measurement noise. The second component is not converted into receiver I/Q and is not passed to DVB-S2.
