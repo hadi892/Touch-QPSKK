@@ -56,6 +56,12 @@ class MainActivity : Activity() {
             setOnClickListener { chooseFile(openIq) }
         }
 
+        val openPmc = Button(this).apply {
+            text = "پخش زندهٔ PMC در Chrome (127.0.0.1:8080)"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, PmcLocalTvActivity::class.java))
+            }
+        }
         val openGpsWorkflow = Button(this).apply {
             text = "اجرای چهار مرحله‌ای GPS تا پخش DVB-S2"
             setOnClickListener {
@@ -200,6 +206,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        root.addView(openPmc)
         root.addView(openGpsWorkflow)
         root.addView(openSoftwareAdc)
         root.addView(openCatalogue)
