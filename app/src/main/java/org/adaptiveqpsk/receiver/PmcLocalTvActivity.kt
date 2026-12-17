@@ -184,7 +184,7 @@ private class PmcLoopbackServer {
             val trimmed = line.trim()
             when {
                 trimmed.isEmpty() -> line
-                trimmed.startsWith("#") -> Regex("""URI="([^"]+)"""").replace(line) { m ->
+                trimmed.startsWith("#") -> Regex("URI=\\\"([^\\\"]+)\\\"").replace(line) { m ->
                     "URI=\"${local(m.groupValues[1])}\""
                 }
                 else -> local(trimmed)
