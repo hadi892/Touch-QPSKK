@@ -1,7 +1,7 @@
-name: Build Adaptive QPSK Android APK
+name: Build PMC Local TV Android APK
 on:
   push:
-    branches: [ "touch-qpsk-project-fix", "gps-spatial-wave-dvbs2", "gps-route-to-dvbs2-player" ]
+    branches: [ "touch-qpsk-project-fix", "gps-spatial-wave-dvbs2", "gps-route-to-dvbs2-player", "pmc-local-tv" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,6 +43,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Adaptive-QPSK-debug
+          name: PMC-Local-TV-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
